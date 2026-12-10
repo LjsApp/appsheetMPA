@@ -155,7 +155,7 @@ export default function AddPoInModal({ isOpen, onClose, onSuccess, usedQuotation
               <h3 className="text-sm font-semibold text-gray-800">Data PO In (dari Customer)</h3>
             </div>
             <div className="p-4 space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">Nomor PO Customer <span className="text-red-500">*</span></label>
                   <input
@@ -178,7 +178,7 @@ export default function AddPoInModal({ isOpen, onClose, onSuccess, usedQuotation
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">Tanggal PO</label>
                   <input

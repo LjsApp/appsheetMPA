@@ -61,7 +61,7 @@ export default function Setup() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
         <div className="mx-auto w-16 h-16 bg-blue-100 text-blue-600 rounded-2xl flex items-center justify-center mb-6 shadow-sm border border-blue-200">
           <ShieldCheck className="w-8 h-8" />
@@ -74,8 +74,8 @@ export default function Setup() {
         </p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-4 shadow-xl sm:rounded-2xl sm:px-10 border border-gray-100">
+      <div className="mt-8 mx-auto w-full sm:max-w-md">
+        <div className="bg-white py-8 px-5 shadow-xl rounded-2xl sm:px-10 border border-gray-100">
           <form className="space-y-5" onSubmit={handleSetup}>
             <div>
               <label className="block text-sm font-medium text-gray-700">

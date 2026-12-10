@@ -98,8 +98,8 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-[360px] flex flex-col items-center -mt-20">
+    <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[360px] flex flex-col items-center sm:-mt-12">
         <div className="flex items-center justify-center gap-3 mt-6">
           <img src="/logo.png" alt="Logo" className="w-12 h-12 object-contain" />
           <h2 className="text-3xl font-extrabold text-blue-700 tracking-tight">SAPP</h2>
@@ -109,8 +109,8 @@ export default function Login() {
         </p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-[360px]">
-        <div className="bg-white py-8 px-4 shadow-xl sm:rounded-2xl sm:px-10 border border-gray-100">
+      <div className="mt-8 mx-auto w-full max-w-[360px]">
+        <div className="bg-white py-8 px-5 shadow-xl rounded-2xl sm:px-10 border border-gray-100">
           <form className="space-y-6" onSubmit={handleLogin}>
             <div>
               <label className="block text-sm font-medium text-gray-700">

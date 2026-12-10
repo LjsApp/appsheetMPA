@@ -1,4 +1,4 @@
-﻿import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Plus, Edit2, Trash2, Loader2, FileText, Upload, X, Bell, AlertTriangle } from 'lucide-react';
 import { PageHeader, Button, FormField, Input } from '@/components/ui';
 import SearchableSelect from '@/components/SearchableSelect';
@@ -363,7 +363,7 @@ export default function Inquiries() {
                   </span>
                 </button>
                 {showNotif && (
-                  <div className="absolute right-0 top-10 z-50 w-72 bg-white rounded-xl shadow-xl border border-gray-100 p-3 space-y-2">
+                  <div className="absolute left-0 sm:left-auto sm:right-0 top-10 z-50 w-[min(18rem,calc(100vw-2rem))] sm:w-72 bg-white rounded-xl shadow-xl border border-gray-100 p-3 space-y-2">
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Segera jatuh tempo</p>
                     {notifications.map(n => (
                       <div key={n.id} className="flex items-start gap-2 p-2 bg-amber-50 rounded-lg">

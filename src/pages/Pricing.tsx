@@ -181,7 +181,7 @@ export default function Pricing() {
                   options={PAYMENT_TERMS_ADJ.map(p => ({ value: p.value, label: p.label }))}
                 />
               </FormField>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormField label="Margin (%)">
                   <div className="relative">
                     <input type="number" value={form.margin} min={0} max={100}
@@ -211,7 +211,7 @@ export default function Pricing() {
 
         {/* Result Panel */}
         <div className="lg:col-span-2">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm sticky top-6 overflow-hidden">
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm lg:sticky lg:top-6 overflow-hidden">
             <div className="bg-gradient-to-br from-blue-600 to-blue-700 px-5 py-4">
               <h3 className="font-semibold text-white">Hasil Kalkulasi</h3>
             </div>

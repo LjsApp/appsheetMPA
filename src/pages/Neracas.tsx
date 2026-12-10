@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Trash2, Loader2, ChevronDown, ChevronRight, ExternalLink, Edit2 } from 'lucide-react';
 import { PageHeader, Button, FormField, Input } from '@/components/ui';
@@ -148,9 +148,7 @@ export default function Neracas() {
 
   return (
     <div className="space-y-5">
-      <div className="flex justify-between items-center">
-        <PageHeader title="Management Neraca" subtitle="Evaluasi dan perbandingan penawaran" />
-      </div>
+      <PageHeader title="Management Neraca" subtitle="Evaluasi dan perbandingan penawaran" />
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <TableToolbar
@@ -213,10 +211,10 @@ export default function Neracas() {
                       {isExpanded && (
                         <tr className="bg-gray-50/50">
                           <td colSpan={7} className="p-0 border-b border-gray-100">
-                            <div className="pl-14 pr-4 py-4 bg-gradient-to-r from-transparent to-blue-50/20">
-                              <div className="flex items-center justify-between mb-3">
+                            <div className="pl-3 sm:pl-14 pr-3 sm:pr-4 py-3 sm:py-4 bg-gradient-to-r from-transparent to-blue-50/20">
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                                 <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider">Daftar Neraca</h4>
-                                <div className="flex gap-2">
+                                <div className="flex flex-wrap gap-2">
                                   {inqNeracas.length > 0 && (() => {
                                       const hasInvoice = inqNeracas.some(n => {
                                         const qt = allQuotations.find(q => q.neraca_id === n.id);
@@ -249,7 +247,7 @@ export default function Neracas() {
                                   Belum ada neraca. Klik Tambah Neraca untuk memulai.
                                 </div>
                               ) : (
-                                <div className="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
+                                <div className="bg-white border border-gray-200 rounded-lg shadow-sm overflow-x-auto">
                                   <table className="min-w-full divide-y divide-gray-100 text-sm">
                                     <thead className="bg-gray-50">
                                       <tr>

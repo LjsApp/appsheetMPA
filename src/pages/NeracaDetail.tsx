@@ -277,7 +277,7 @@ export default function NeracaDetail() {
           <ArrowLeft className="w-5 h-5" />
         </button>
         <div className="flex-1 min-w-0">
-          <h1 className="text-2xl font-bold text-gray-900">{neraca?.name || 'Detail Neraca'}</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 break-words">{neraca?.name || 'Detail Neraca'}</h1>
           <p className="text-sm text-gray-500 mt-0.5">Kalkulasi harga dan evaluasi penawaran</p>
           {/* Neraca tabs */}
           {neraca && neracas.filter(n => n.inquiry_id === neraca.inquiry_id).length > 1 && (
@@ -387,7 +387,7 @@ export default function NeracaDetail() {
                   <Lock className="w-4 h-4 text-amber-600 ml-auto flex-shrink-0" />
                 </div>
               )}
-              <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-gray-100">
                 <h3 className="font-semibold text-gray-800">Daftar Item</h3>
                 <Button size="sm" onClick={openCreate} disabled={isLocked}>
                   <Plus className="w-3.5 h-3.5" /> Tambah Item
@@ -484,9 +484,9 @@ export default function NeracaDetail() {
             {/* Resume */}
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="px-5 py-3 border-b border-gray-100 font-semibold text-gray-800">Resume</div>
-              <div className="grid grid-cols-2 divide-x divide-gray-100">
+              <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-gray-100">
                 {/* Left: Calculation chain */}
-                <div className="px-5 py-4 space-y-2 text-sm">
+                <div className="px-4 sm:px-5 py-4 space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-gray-600">Jual Total</span>
                     <span className="font-semibold text-gray-900">Rp {fmt(resume.jualTotal)}</span>
@@ -525,7 +525,7 @@ export default function NeracaDetail() {
                   </div>
                 </div>
                 {/* Right: Summary info */}
-                <div className="px-5 py-4 space-y-2 text-sm">
+                <div className="px-4 sm:px-5 py-4 space-y-2 text-sm">
                   <div className="flex justify-between items-center">
                     <span className="text-gray-600">Un Cost (%)</span>
                     <ThousandInput
@@ -573,7 +573,7 @@ export default function NeracaDetail() {
       {/* Modal Form - Add/Edit Item */}
       <Modal size="lg" isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingItemId ? 'Edit Item' : 'Tambah Item'}>
         <form onSubmit={handleSubmit(onSubmitItem)} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Pilih Vendor" required error={errors.vendor_id?.message}>
               <Controller
                 control={control}
@@ -621,7 +621,7 @@ export default function NeracaDetail() {
             </FormField>
           </div>
 
-          <div className="grid grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
             <FormField label="Difficulty" required>
               <select {...register('difficulty', { required: true })}
                 className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100">
@@ -654,7 +654,7 @@ export default function NeracaDetail() {
               )} />
             </FormField>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormField label="Berat (kg)">
               <Controller name="berat" control={control} render={({field}) => (
                 <ThousandInput isFloat value={field.value} onChange={field.onChange} className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100" />
@@ -918,7 +918,7 @@ export default function NeracaDetail() {
 
 
 
-              <div className="flex justify-between pt-4 border-t border-gray-100 mt-2">
+              <div className="flex flex-wrap justify-between gap-2 pt-4 border-t border-gray-100 mt-2">
                 <Button variant="danger" type="button" onClick={handleDeleteVd} disabled={!(vendorDiscounts || []).find(d => d.vendor_id === vendorDiscountModalId)}>
                   Hapus Diskon
                 </Button>

@@ -646,20 +646,20 @@ export default function Quotations() {
 
       {/* Edit Quotation Modal */}
       {editModal.isOpen && editModal.quotation && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl flex flex-col max-h-[90vh]">
-            <div className="flex items-center justify-between p-5 border-b shrink-0">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl flex flex-col max-h-[92vh] sm:max-h-[90vh]">
+            <div className="flex items-center justify-between p-4 sm:p-5 border-b shrink-0">
               <h2 className="text-base font-semibold text-gray-900">Edit Quotation</h2>
               <button onClick={() => setEditModal({ isOpen: false, quotation: null })} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors">
                 <X className="w-5 h-5 text-gray-500" />
               </button>
             </div>
-            <div className="p-6 overflow-y-auto">
+            <div className="p-4 sm:p-6 overflow-y-auto">
               <div className="bg-gray-50 border border-gray-100 rounded-lg px-4 py-2 text-sm text-gray-600 mb-4">
                 Customer: <span className="font-semibold text-gray-800">{editModal.quotation.customer_name}</span>
               </div>
               
-              <div className="grid grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
                 {/* Kolom Kiri */}
                 <div className="space-y-4">
                   <div>
@@ -796,7 +796,7 @@ export default function Quotations() {
                 </div>
               </div>
             </div>
-            <div className="flex justify-end gap-2 px-6 pb-6 pt-3 border-t border-gray-100 shrink-0">
+            <div className="flex justify-end gap-2 px-4 sm:px-6 pb-4 sm:pb-6 pt-3 border-t border-gray-100 shrink-0">
               <Button variant="secondary" onClick={() => setEditModal({ isOpen: false, quotation: null })}>Batal</Button>
               <Button onClick={handleSaveEdit} loading={isSavingEdit}>Simpan</Button>
             </div>
@@ -806,15 +806,15 @@ export default function Quotations() {
 
       {/* Add Quotation Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl flex flex-col max-h-[85vh]">
-            <div className="flex items-center justify-between p-5 border-b shrink-0">
-              <h2 className="text-lg font-bold text-gray-900">Tambah Quotation</h2>
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl flex flex-col max-h-[90vh] sm:max-h-[85vh]">
+            <div className="flex items-center justify-between p-4 sm:p-5 border-b shrink-0">
+              <h2 className="text-base sm:text-lg font-bold text-gray-900">Tambah Quotation</h2>
               <button onClick={() => { setShowAddModal(false); setSelectedNeracaIds(new Set()); setModalSearch(''); setModalTab('all'); }} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors"><X className="w-5 h-5 text-gray-500" /></button>
             </div>
 
             {/* Search + Tabs */}
-            <div className="px-5 pt-4 pb-0 shrink-0 space-y-3">
+            <div className="px-4 sm:px-5 pt-4 pb-0 shrink-0 space-y-3">
               {/* Search */}
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -844,7 +844,7 @@ export default function Quotations() {
               </div>
             </div>
             
-            <div className="p-0 overflow-y-auto flex-1 mt-3">
+            <div className="p-0 overflow-auto flex-1 mt-3">
               <table className="w-full text-left text-sm">
                 <thead className="bg-gray-50 sticky top-0 shadow-sm z-10">
                   <tr>
@@ -890,7 +890,7 @@ export default function Quotations() {
               </table>
             </div>
 
-            <div className="flex justify-between items-center p-5 border-t bg-gray-50 rounded-b-2xl shrink-0">
+            <div className="flex flex-wrap justify-between items-center gap-3 p-4 sm:p-5 border-t bg-gray-50 rounded-b-2xl shrink-0">
               <span className="text-sm font-medium text-gray-600">{selectedNeracaIds.size} neraca dipilih</span>
               <div className="flex gap-3">
                 <Button variant="secondary" onClick={() => { setShowAddModal(false); setSelectedNeracaIds(new Set()); setModalSearch(''); setModalTab('all'); }}>Batal</Button>

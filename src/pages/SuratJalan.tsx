@@ -290,15 +290,15 @@ export default function SuratJalanList() {
 
       {/* Create SJ Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md flex flex-col max-h-[92vh]">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base font-semibold text-gray-900">Tambah Surat Jalan</h2>
               <button onClick={() => { setShowModal(false); setSelectedPoId(''); }} className="p-1.5 hover:bg-gray-100 rounded-full transition-colors">
                 <X className="w-4 h-4 text-gray-500" />
               </button>
             </div>
-            <div className="p-6 space-y-4">
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1.5">Pilih PO In</label>
                 <SearchableSelect
@@ -329,7 +329,7 @@ export default function SuratJalanList() {
                 </div>
               )}
             </div>
-            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-gray-100 flex justify-end gap-3 shrink-0">
               <Button variant="secondary" onClick={() => { setShowModal(false); setSelectedPoId(''); }}>Batal</Button>
               <Button
                 variant="primary"
@@ -345,15 +345,15 @@ export default function SuratJalanList() {
       )}
 
       {editSjId && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl mx-4 overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base font-semibold text-gray-900">Edit Surat Jalan</h2>
               <button onClick={() => setEditSjId(null)} className="p-1.5 hover:bg-gray-100 rounded-full transition-colors">
                 <X className="w-4 h-4 text-gray-500" />
               </button>
             </div>
-            <div className="p-6 grid grid-cols-2 gap-6">
+            <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-6 overflow-y-auto">
               {/* Left Column */}
               <div className="space-y-4">
                 <div>
@@ -420,7 +420,7 @@ export default function SuratJalanList() {
               </div>
 
               {/* Right Column */}
-              <div className="border-l border-gray-100 pl-6">
+              <div className="border-t md:border-t-0 md:border-l border-gray-100 pt-5 md:pt-0 md:pl-6">
                 <div className="flex items-center justify-between mb-3">
                   <label className="block text-xs font-semibold text-gray-900">Informasi Pengiriman / Resi</label>
                   <Button variant="secondary" size="sm" onClick={() => setEditResiList([...editResiList, { id: Date.now().toString(), no_resi: '', ekspedisi: '', url: '', file: null }])}>
@@ -499,7 +499,7 @@ export default function SuratJalanList() {
                 </div>
               </div>
             </div>
-            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-gray-100 flex justify-end gap-3 shrink-0">
               <Button variant="secondary" onClick={() => setEditSjId(null)}>Batal</Button>
               <Button
                 variant="primary"

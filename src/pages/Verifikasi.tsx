@@ -300,10 +300,10 @@ export default function Verifikasi() {
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         {/* Tabs */}
-        <div className="flex items-center border-b border-gray-100">
+        <div className="flex items-center border-b border-gray-100 overflow-x-auto">
           <button
             onClick={() => setActiveTab('po')}
-            className={`flex items-center gap-2 px-6 py-4 font-medium text-sm transition-colors relative ${activeTab === 'po' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+            className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'po' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
           >
             <ShoppingCart className="w-4 h-4" />
             PO Out
@@ -312,7 +312,7 @@ export default function Verifikasi() {
           </button>
           <button
             onClick={() => setActiveTab('invoice')}
-            className={`flex items-center gap-2 px-6 py-4 font-medium text-sm transition-colors relative ${activeTab === 'invoice' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+            className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'invoice' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
           >
             <Receipt className="w-4 h-4" />
             Invoice
@@ -321,7 +321,7 @@ export default function Verifikasi() {
           </button>
           <button
             onClick={() => setActiveTab('il')}
-            className={`flex items-center gap-2 px-6 py-4 font-medium text-sm transition-colors relative ${activeTab === 'il' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+            className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'il' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
           >
             <Mail className="w-4 h-4" />
             Internal Letter
@@ -508,13 +508,13 @@ export default function Verifikasi() {
 
       {/* ─── PO/Invoice Reject Modal ─── */}
       {rejectModal.isOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-gray-900">Tolak Dokumen</h2>
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[9999] flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 flex items-center justify-between">
+              <h2 className="text-base sm:text-lg font-semibold text-gray-900">Tolak Dokumen</h2>
               <button onClick={() => setRejectModal({ isOpen: false, type: 'po', id: '', docNumber: '' })} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition-colors"><X className="w-5 h-5" /></button>
             </div>
-            <form onSubmit={handleReject} className="p-6 space-y-4">
+            <form onSubmit={handleReject} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               <p className="text-sm text-gray-600 mb-2">Anda menolak <span className="font-semibold">{rejectModal.docNumber}</span>. Berikan alasan penolakan:</p>
               <textarea required value={rejectReason} onChange={e => setRejectReason(e.target.value)} className="w-full px-4 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent min-h-[100px] resize-none" placeholder="Misal: Harga vendor salah, mohon revisi..." />
               <div className="flex justify-end gap-3 pt-4">
@@ -528,20 +528,20 @@ export default function Verifikasi() {
 
       {/* ─── IL Approve Modal (dengan upload bukti transfer) ─── */}
       {ilApproveModal.isOpen && ilApproveModal.letter && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2"><Banknote className="w-5 h-5 text-emerald-600" /> Konfirmasi Persetujuan IL</h2>
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[9999] flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 flex items-center justify-between shrink-0">
+              <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2"><Banknote className="w-5 h-5 text-emerald-600 shrink-0" /> Konfirmasi Persetujuan IL</h2>
               <button onClick={() => setIlApproveModal({ isOpen: false, letter: null })} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors"><X className="w-4 h-4 text-gray-400" /></button>
             </div>
-            <div className="p-6 space-y-4">
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               {/* Vendor bank info */}
               {(() => {
                 const vendor = vendors.find(v => v.id === ilApproveModal.letter?.vendor_id);
                 return vendor ? (
                   <div className="bg-blue-50 border border-blue-100 rounded-xl p-4">
                     <p className="text-xs font-semibold text-blue-700 mb-2 uppercase tracking-wide">Info Rekening Vendor</p>
-                    <div className="grid grid-cols-2 gap-2 text-sm">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2 text-sm">
                       <div className="text-gray-500">Vendor</div><div className="font-medium text-gray-900">{vendor.vendor_name}</div>
                       <div className="text-gray-500">Bank</div><div className="font-medium text-gray-900">{vendor.bank_name || '-'}</div>
                       <div className="text-gray-500">No. Rekening</div><div className="font-medium text-gray-900 font-mono">{vendor.bank_account_number || '-'}</div>
@@ -576,7 +576,7 @@ export default function Verifikasi() {
                 <textarea value={ilVerifNote} onChange={e => setIlVerifNote(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-sm resize-none" rows={2} placeholder="Tambahkan catatan jika ada..." />
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 px-6 py-4 bg-gray-50 border-t border-gray-100">
+            <div className="flex flex-wrap items-center justify-end gap-2 px-4 sm:px-6 py-3 sm:py-4 bg-gray-50 border-t border-gray-100 shrink-0">
               <button onClick={() => setIlApproveModal({ isOpen: false, letter: null })} disabled={isProcessingIL || isUploadingBukti} className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50">Batal</button>
               <button onClick={handleILApprove} disabled={isProcessingIL || isUploadingBukti || !buktiUrl} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed">
                 {isProcessingIL ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
@@ -589,13 +589,13 @@ export default function Verifikasi() {
 
       {/* ─── IL Reject Modal ─── */}
       {ilRejectModal.isOpen && ilRejectModal.letter && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[9999] flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 flex items-center justify-between shrink-0">
               <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2"><X className="w-5 h-5 text-red-500" /> Tolak Internal Letter</h2>
               <button onClick={() => setIlRejectModal({ isOpen: false, letter: null })} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors"><X className="w-4 h-4 text-gray-400" /></button>
             </div>
-            <form onSubmit={handleILReject} className="p-6 space-y-4">
+            <form onSubmit={handleILReject} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               <p className="text-sm text-gray-600">Anda menolak <span className="font-semibold">{ilRejectModal.letter.internal_letter_number}</span>. Berikan alasan penolakan:</p>
               <textarea required value={ilRejectReason} onChange={e => setIlRejectReason(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-red-400 focus:border-transparent min-h-[100px] resize-none text-sm" placeholder="Misal: Harga tidak sesuai, mohon revisi..." />
               <div className="flex justify-end gap-3 pt-2">

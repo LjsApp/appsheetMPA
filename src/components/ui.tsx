@@ -9,12 +9,12 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, subtitle, action }: PageHeaderProps) {
   return (
-    <div className="flex items-center justify-between mb-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
-        {subtitle && <p className="text-sm text-gray-500 mt-0.5">{subtitle}</p>}
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 sm:mb-6">
+      <div className="min-w-0">
+        <h1 className="text-xl sm:text-2xl font-bold text-gray-900 break-words">{title}</h1>
+        {subtitle && <p className="text-sm text-gray-500 mt-0.5 break-words">{subtitle}</p>}
       </div>
-      {action && <div>{action}</div>}
+      {action && <div className="flex flex-wrap items-center gap-2 shrink-0">{action}</div>}
     </div>
   );
 }
@@ -39,15 +39,15 @@ const COLOR_MAP = {
 export function StatCard({ label, value, sub, color = 'blue', icon }: StatCardProps) {
   const c = COLOR_MAP[color];
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm hover:shadow-md transition-shadow">
-      <div className="flex items-start justify-between">
-        <div>
+    <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-5 shadow-sm hover:shadow-md transition-shadow">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <p className="text-sm font-medium text-gray-500">{label}</p>
-          <p className={cn('text-3xl font-bold mt-1', c.value)}>{value}</p>
+          <p className={cn('text-2xl sm:text-3xl font-bold mt-1 break-words', c.value)}>{value}</p>
           {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
         </div>
         {icon && (
-          <div className={cn('p-2.5 rounded-lg', c.bg)}>
+          <div className={cn('p-2.5 rounded-lg shrink-0', c.bg)}>
             <span className={cn('w-6 h-6', c.text)}>{icon}</span>
           </div>
         )}

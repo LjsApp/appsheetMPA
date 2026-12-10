@@ -158,17 +158,17 @@ export default function Dashboard() {
   const closeModal = () => setModalContent(prev => ({ ...prev, isOpen: false }));
 
   return (
-    <div className="space-y-8 pb-10 max-w-7xl mx-auto pt-6">
+    <div className="space-y-6 sm:space-y-8 pb-10 max-w-7xl mx-auto pt-1 sm:pt-4">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <PageHeader title="Dashboard Umum" subtitle="Ringkasan aktivitas keuangan dan proyek perusahaan" />
 
-        <div className="flex flex-wrap items-center gap-3 bg-white p-3 rounded-lg border border-gray-200 shadow-sm">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-gray-500" />
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 bg-white p-3 rounded-lg border border-gray-200 shadow-sm w-full md:w-auto">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <Clock className="w-4 h-4 text-gray-500 shrink-0" />
             <select
               value={dateFilter}
               onChange={e => setDateFilter(e.target.value)}
-              className="text-sm border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 py-1.5 pl-3 pr-8"
+              className="w-full sm:w-auto text-sm border border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 py-1.5 pl-3 pr-8 bg-white"
             >
               <option value="1 Bulan Terakhir">1 Bulan Terakhir</option>
               <option value="2 Bulan Terakhir">2 Bulan Terakhir</option>
@@ -179,19 +179,19 @@ export default function Dashboard() {
             </select>
           </div>
           {dateFilter === 'Kustom' && (
-            <div className="flex items-center gap-2 animate-in fade-in slide-in-from-right-4">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto animate-in fade-in slide-in-from-right-4">
               <input
                 type="date"
                 value={startDate}
                 onChange={e => setStartDate(e.target.value)}
-                className="text-sm border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 py-1.5 px-3"
+                className="flex-1 sm:flex-none min-w-0 text-sm border border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 py-1.5 px-2.5"
               />
               <span className="text-gray-400 text-sm">s/d</span>
               <input
                 type="date"
                 value={endDate}
                 onChange={e => setEndDate(e.target.value)}
-                className="text-sm border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 py-1.5 px-3"
+                className="flex-1 sm:flex-none min-w-0 text-sm border border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 py-1.5 px-2.5"
               />
             </div>
           )}
@@ -206,21 +206,21 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
           {/* Card Belanja */}
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col relative overflow-hidden">
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 sm:p-6 flex flex-col relative overflow-hidden">
             <div className="absolute top-0 right-0 p-4 opacity-10"><Wallet className="w-16 h-16 text-emerald-600" /></div>
             <h3 className="text-lg font-bold text-gray-900 mb-4 z-10">Belanja</h3>
-            <div className="grid grid-cols-2 gap-4 mb-6 z-10">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-6 z-10">
               <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
                 <p className="text-xs text-gray-500 mb-1">Total Pemasukan</p>
-                <p className="text-base font-bold text-emerald-600">{formatCurrency(totalBelanjaIn)}</p>
+                <p className="text-base font-bold text-emerald-600 break-words">{formatCurrency(totalBelanjaIn)}</p>
               </div>
               <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
                 <p className="text-xs text-gray-500 mb-1">Total Pengeluaran</p>
-                <p className="text-base font-bold text-red-600">{formatCurrency(totalBelanjaOut)}</p>
+                <p className="text-base font-bold text-red-600 break-words">{formatCurrency(totalBelanjaOut)}</p>
               </div>
-              <div className="col-span-2 bg-blue-50 rounded-lg p-3 border border-blue-100 flex justify-between items-center">
+              <div className="sm:col-span-2 bg-blue-50 rounded-lg p-3 border border-blue-100 flex flex-wrap justify-between items-center gap-2">
                 <span className="text-sm font-semibold text-blue-800">Sisa Belanja</span>
-                <span className="text-lg font-bold text-blue-700">{formatCurrency(sisaBelanja)}</span>
+                <span className="text-lg font-bold text-blue-700 break-words">{formatCurrency(sisaBelanja)}</span>
               </div>
             </div>
             <button
@@ -232,12 +232,12 @@ export default function Dashboard() {
           </div>
 
           {/* Card Pembelian */}
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col relative overflow-hidden">
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 sm:p-6 flex flex-col relative overflow-hidden">
             <div className="absolute top-0 right-0 p-4 opacity-10"><ShoppingCart className="w-16 h-16 text-blue-600" /></div>
             <h3 className="text-lg font-bold text-gray-900 mb-4 z-10">Pembelian (PO Out)</h3>
             <div className="mb-6 z-10 flex-1 flex flex-col justify-center">
               <p className="text-sm text-gray-500 mb-1">Total Pembelian Keseluruhan</p>
-              <p className="text-3xl font-bold text-gray-900">{formatCurrency(totalPembelian)}</p>
+              <p className="text-2xl sm:text-3xl font-bold text-gray-900 break-words">{formatCurrency(totalPembelian)}</p>
             </div>
             <button
               onClick={() => setModalContent({ isOpen: true, title: 'Detail Pembelian per Vendor', type: 'pembelian' })}
@@ -248,21 +248,21 @@ export default function Dashboard() {
           </div>
 
           {/* Card Penjualan */}
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col relative overflow-hidden">
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 sm:p-6 flex flex-col relative overflow-hidden">
             <div className="absolute top-0 right-0 p-4 opacity-10"><TrendingUp className="w-16 h-16 text-emerald-600" /></div>
             <h3 className="text-lg font-bold text-gray-900 mb-4 z-10">Penjualan (Invoice)</h3>
             <div className="mb-4 z-10">
               <p className="text-sm text-gray-500 mb-1">Total Nominal Penjualan</p>
-              <p className="text-2xl font-bold text-gray-900">{formatCurrency(totalPenjualan)}</p>
+              <p className="text-xl sm:text-2xl font-bold text-gray-900 break-words">{formatCurrency(totalPenjualan)}</p>
             </div>
-            <div className="grid grid-cols-2 gap-4 mb-6 z-10">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-6 z-10">
               <div className="bg-emerald-50 rounded-lg p-3 border border-emerald-100">
                 <p className="text-xs text-emerald-700 mb-1">Total Lunas</p>
-                <p className="text-sm font-bold text-emerald-700">{formatCurrency(totalLunas)}</p>
+                <p className="text-sm font-bold text-emerald-700 break-words">{formatCurrency(totalLunas)}</p>
               </div>
               <div className="bg-amber-50 rounded-lg p-3 border border-amber-100">
                 <p className="text-xs text-amber-700 mb-1">Total Piutang</p>
-                <p className="text-sm font-bold text-amber-700">{formatCurrency(totalPiutang)}</p>
+                <p className="text-sm font-bold text-amber-700 break-words">{formatCurrency(totalPiutang)}</p>
               </div>
             </div>
             <button
@@ -274,12 +274,12 @@ export default function Dashboard() {
           </div>
 
           {/* Card Keuntungan */}
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col relative overflow-hidden justify-center text-center">
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 sm:p-6 flex flex-col relative overflow-hidden justify-center text-center">
             <div className="absolute top-0 right-0 p-4 opacity-5"><TrendingUp className="w-24 h-24" /></div>
             <h3 className="text-lg font-bold text-gray-900 mb-2 z-10">Keuntungan</h3>
             <p className="text-sm text-gray-500 mb-4 z-10">Penjualan (Total) - Pembelian (Total)</p>
             <div className="z-10">
-              <span className={`inline-block px-4 py-2 rounded-xl text-3xl font-black ${keuntungan >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
+              <span className={`inline-block max-w-full px-3 sm:px-4 py-2 rounded-xl text-xl sm:text-3xl font-black break-words ${keuntungan >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
                 {keuntungan >= 0 ? '+' : '-'} {formatCurrency(Math.abs(keuntungan))}
               </span>
             </div>
@@ -381,38 +381,38 @@ export default function Dashboard() {
 
       {/* MODALS */}
       {modalContent.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl flex flex-col max-h-[90vh]">
-            <div className="flex items-center justify-between p-5 border-b border-gray-100">
-              <h2 className="text-lg font-bold text-gray-900">{modalContent.title}</h2>
-              <button onClick={closeModal} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl flex flex-col max-h-[92vh] sm:max-h-[90vh]">
+            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-gray-100 shrink-0 gap-2">
+              <h2 className="text-base sm:text-lg font-bold text-gray-900 truncate">{modalContent.title}</h2>
+              <button onClick={closeModal} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors shrink-0">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto">
+            <div className="p-4 sm:p-5 overflow-y-auto">
 
               {/* MODAL: BELANJA */}
               {modalContent.type === 'belanja' && (
-                <div className="space-y-6">
-                  <div className="bg-gray-50 rounded-xl p-5 border border-gray-200">
+                <div className="space-y-4 sm:space-y-6">
+                  <div className="bg-gray-50 rounded-xl p-4 sm:p-5 border border-gray-200">
                     <h4 className="font-bold text-gray-900 mb-3 border-b border-gray-200 pb-2">Belanja Dapur</h4>
-                    <div className="grid grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                       <div><p className="text-xs text-gray-500">Pemasukan</p><p className="font-bold text-emerald-600">{formatCurrency(totalDapurIn)}</p></div>
                       <div><p className="text-xs text-gray-500">Pengeluaran</p><p className="font-bold text-red-600">{formatCurrency(totalDapurOut)}</p></div>
                       <div><p className="text-xs text-gray-500">Sisa</p><p className="font-bold text-blue-600">{formatCurrency(totalDapurIn - totalDapurOut)}</p></div>
                     </div>
                   </div>
-                  <div className="bg-gray-50 rounded-xl p-5 border border-gray-200">
+                  <div className="bg-gray-50 rounded-xl p-4 sm:p-5 border border-gray-200">
                     <h4 className="font-bold text-gray-900 mb-3 border-b border-gray-200 pb-2">Belanja Proyek</h4>
-                    <div className="grid grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                       <div><p className="text-xs text-gray-500">Pemasukan</p><p className="font-bold text-emerald-600">{formatCurrency(totalProyekIn)}</p></div>
                       <div><p className="text-xs text-gray-500">Pengeluaran</p><p className="font-bold text-red-600">{formatCurrency(totalProyekOut)}</p></div>
                       <div><p className="text-xs text-gray-500">Sisa</p><p className="font-bold text-blue-600">{formatCurrency(totalProyekIn - totalProyekOut)}</p></div>
                     </div>
                   </div>
-                  <div className="bg-blue-50 rounded-xl p-5 border border-blue-200">
+                  <div className="bg-blue-50 rounded-xl p-4 sm:p-5 border border-blue-200">
                     <h4 className="font-bold text-blue-900 mb-3 border-b border-blue-200 pb-2">Total Keseluruhan</h4>
-                    <div className="grid grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                       <div><p className="text-xs text-blue-600">Total Pemasukan</p><p className="font-bold text-blue-800">{formatCurrency(totalBelanjaIn)}</p></div>
                       <div><p className="text-xs text-blue-600">Total Pengeluaran</p><p className="font-bold text-blue-800">{formatCurrency(totalBelanjaOut)}</p></div>
                       <div><p className="text-xs text-blue-600">Total Sisa</p><p className="text-xl font-black text-blue-900">{formatCurrency(sisaBelanja)}</p></div>
@@ -456,7 +456,7 @@ export default function Dashboard() {
               {modalContent.type === 'penjualan' && (
                 <div className="space-y-6">
                   <div className="border border-amber-200 rounded-lg overflow-hidden">
-                    <div className="bg-amber-50 px-4 py-2 border-b border-amber-200 font-bold text-amber-800 flex justify-between items-center">
+                    <div className="bg-amber-50 px-4 py-2 border-b border-amber-200 font-bold text-amber-800 flex flex-wrap justify-between items-center gap-2 text-sm sm:text-base">
                       <span>Invoice Belum Lunas (Piutang)</span>
                       <span>Total: {formatCurrency(totalPiutang)}</span>
                     </div>
@@ -480,7 +480,7 @@ export default function Dashboard() {
                   </div>
 
                   <div className="border border-emerald-200 rounded-lg overflow-hidden">
-                    <div className="bg-emerald-50 px-4 py-2 border-b border-emerald-200 font-bold text-emerald-800 flex justify-between items-center">
+                    <div className="bg-emerald-50 px-4 py-2 border-b border-emerald-200 font-bold text-emerald-800 flex flex-wrap justify-between items-center gap-2 text-sm sm:text-base">
                       <span>Invoice Lunas</span>
                       <span>Total: {formatCurrency(totalLunas)}</span>
                     </div>
@@ -503,7 +503,7 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex justify-between items-center text-blue-900 font-bold text-lg">
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex flex-wrap justify-between items-center gap-2 text-blue-900 font-bold text-base sm:text-lg">
                     <span>Total Keseluruhan Penjualan</span>
                     <span>{formatCurrency(totalPenjualan)}</span>
                   </div>

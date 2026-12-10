@@ -347,15 +347,15 @@ export default function Invoices() {
   const selectedPo = poIns.find(p => p.id === selectedPoId);
 
   const renderModal = (isEdit: boolean) => (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-2 sm:p-4">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg flex flex-col max-h-[92vh] overflow-hidden">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
           <h2 className="text-base font-semibold text-gray-900">{isEdit ? 'Edit Invoice' : 'Tambah Invoice'}</h2>
           <button onClick={() => { isEdit ? setEditModal({ isOpen: false, invoice: null }) : setShowModal(false); resetModal(); }} className="p-1.5 hover:bg-gray-100 rounded-full transition-colors">
             <X className="w-4 h-4 text-gray-500" />
           </button>
         </div>
-        <div className="p-6 space-y-4">
+        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
           {!isEdit && (
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1.5">Pilih PO In</label>
@@ -442,7 +442,7 @@ export default function Invoices() {
             </>
           )}
         </div>
-        <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-gray-100 flex justify-end gap-3 shrink-0">
           <Button variant="secondary" onClick={() => { isEdit ? setEditModal({ isOpen: false, invoice: null }) : setShowModal(false); resetModal(); }}>Batal</Button>
           <Button
             variant="primary"
@@ -466,17 +466,17 @@ export default function Invoices() {
     const custName = inv?.customer_name || cust?.company_name || po?.customer_name || '-';
 
     return (
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40">
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl mx-4 overflow-hidden flex flex-col max-h-[90vh]">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
-            <h2 className="text-base font-semibold text-gray-900">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-2 sm:p-4">
+        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[90vh]">
+          <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
+            <h2 className="text-base font-semibold text-gray-900 truncate pr-2">
               {isAlreadyLunas ? 'Edit Bukti / Pembayaran Invoice' : 'Tandai Invoice Lunas'}
             </h2>
-            <button onClick={() => { setPaymentModal({ isOpen: false, invoice: null }); setPaymentFile(null); setPaymentNote(''); }} className="p-1.5 hover:bg-gray-100 rounded-full transition-colors">
+            <button onClick={() => { setPaymentModal({ isOpen: false, invoice: null }); setPaymentFile(null); setPaymentNote(''); }} className="p-1.5 hover:bg-gray-100 rounded-full transition-colors shrink-0">
               <X className="w-4 h-4 text-gray-500" />
             </button>
           </div>
-          <div className="p-6 overflow-y-auto">
+          <div className="p-4 sm:p-6 overflow-y-auto">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Kolom Kiri: Info & Input Tanggal/Catatan */}
               <div className="space-y-4">
@@ -581,7 +581,7 @@ export default function Invoices() {
               </div>
             </div>
           </div>
-          <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3 bg-gray-50/50 shrink-0">
+          <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-gray-100 flex justify-end gap-3 bg-gray-50/50 shrink-0">
             <Button variant="secondary" onClick={() => { setPaymentModal({ isOpen: false, invoice: null }); setPaymentFile(null); setPaymentNote(''); }}>Batal</Button>
             <Button
               variant="primary"
@@ -611,25 +611,24 @@ export default function Invoices() {
       />
 
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-3 border-b border-gray-100 bg-gray-50/50 gap-4">
-          <TableToolbar
-            search={searchTerm}
-            onSearchChange={v => { setSearchTerm(v); setCurrentPage(1); }}
-            rowsPerPage={rowsPerPage}
-            onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
-            totalRows={dataWithDetails.length}
-            searchPlaceholder="Cari No Invoice, Customer..."
-          />
+        <TableToolbar
+          search={searchTerm}
+          onSearchChange={v => { setSearchTerm(v); setCurrentPage(1); }}
+          rowsPerPage={rowsPerPage}
+          onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
+          totalRows={dataWithDetails.length}
+          searchPlaceholder="Cari No Invoice, Customer..."
+        >
           <select
             value={paymentStatusFilter}
             onChange={(e) => setPaymentStatusFilter(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white shadow-sm font-medium text-gray-700"
+            className="w-full sm:w-auto px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white font-medium text-gray-700"
           >
             <option value="Semua">Semua Status Bayar</option>
             <option value="Belum Dibayar">Belum Dibayar</option>
             <option value="Lunas">Lunas</option>
           </select>
-        </div>
+        </TableToolbar>
 
         {isLoading ? (
           <div className="py-12 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>

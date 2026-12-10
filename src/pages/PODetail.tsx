@@ -185,7 +185,7 @@ export default function PODetail() {
           title={`PO Out ${po.po_number}`}
           subtitle={`${po.vendor_name}`}
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" onClick={() => navigate(-1)}><RotateCcw className="w-4 h-4" /> Kembali</Button>
               {drivePdfUrl && (
                 <a
@@ -204,7 +204,7 @@ export default function PODetail() {
 
         {/* Verification Status Banner */}
         <div className="max-w-[860px] mx-auto mb-4">
-          <div className="flex items-center justify-between bg-white border border-gray-200 rounded-xl px-5 py-3 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl px-4 sm:px-5 py-3 shadow-sm">
             <div className="flex items-center gap-3">
               {po.verification_status === 'Terverifikasi' ? (
                 <><CheckCircle className="w-5 h-5 text-emerald-500" />
@@ -254,7 +254,8 @@ export default function PODetail() {
 
 
       {/* PO Document */}
-      <div className="bg-white max-w-[860px] mx-auto text-[12pt] relative overflow-hidden z-0" id="po-doc">
+      <div className="overflow-x-auto pb-2 print:overflow-visible">
+      <div className="bg-white max-w-[860px] min-w-[760px] print:min-w-0 mx-auto text-[12pt] relative overflow-hidden z-0" id="po-doc">
 
         {/* Watermark & footer — absolute on screen, fixed on print */}
         <img className="print-wm-tl" src="/watermark.png" alt="" />
@@ -529,6 +530,7 @@ export default function PODetail() {
             </tr>
           </tfoot>
         </table>
+      </div>
       </div>
     </div>
   );

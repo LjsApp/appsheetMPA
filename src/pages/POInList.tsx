@@ -68,17 +68,17 @@ export default function POInList() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <PageHeader
-          title="PO In"
-          subtitle="Daftar Purchase Order dari Customer"
-        />
-        <Button onClick={() => setShowAddModal(true)} className="gap-2">
-          <Plus className="w-4 h-4" />
-          Tambah PO In
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="PO In"
+        subtitle="Daftar Purchase Order dari Customer"
+        action={
+          <Button onClick={() => setShowAddModal(true)} className="gap-2">
+            <Plus className="w-4 h-4" />
+            Tambah PO In
+          </Button>
+        }
+      />
 
 
 

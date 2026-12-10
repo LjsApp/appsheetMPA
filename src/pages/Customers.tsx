@@ -1,4 +1,4 @@
-﻿import { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { Plus, Edit2, Trash2, Loader2, Building2, Users } from 'lucide-react';
 import { PageHeader, Button, Input, FormField } from '@/components/ui';
 import DataTable from '@/components/DataTable';
@@ -398,7 +398,7 @@ export default function Customers() {
       {/* Customer Modal Form */}
       <Modal isOpen={isCustomerModalOpen} onClose={() => setIsCustomerModalOpen(false)} title={isEditingCustomer ? 'Edit Customer' : 'Tambah Customer'} size="lg">
         <form onSubmit={customerForm.handleSubmit(onCustomerSubmit)} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Kode Customer" required error={customerForm.formState.errors.code?.message}>
               <Input {...customerForm.register('code', { required: 'Wajib diisi' })} placeholder="CUS-..." error={!!customerForm.formState.errors.code} />
             </FormField>
@@ -458,7 +458,7 @@ export default function Customers() {
       {/* PIC Modal Form */}
       <Modal isOpen={isPicModalOpen} onClose={() => setIsPicModalOpen(false)} title={isEditingPic ? 'Edit PIC' : 'Tambah PIC'} size="lg">
         <form onSubmit={picForm.handleSubmit(onPicSubmit)} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Nama PIC" required error={picForm.formState.errors.name?.message}>
               <Input {...picForm.register('name', { required: 'Wajib diisi' })} placeholder="Nama lengkap PIC" error={!!picForm.formState.errors.name} />
             </FormField>

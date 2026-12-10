@@ -173,35 +173,35 @@ export default function Products() {
                 {/* Product Header Row */}
                 <button
                   onClick={() => setExpandedKey(isExpanded ? null : group.productKey)}
-                  className="w-full flex items-start gap-4 px-5 py-4 hover:bg-gray-50/60 transition-colors text-left"
+                  className="w-full flex items-start gap-3 sm:gap-4 px-3.5 sm:px-5 py-3.5 sm:py-4 hover:bg-gray-50/60 transition-colors text-left"
                 >
-                  <div className="w-10 h-10 flex-shrink-0 bg-violet-100 text-violet-600 rounded-lg flex items-center justify-center">
-                    <Package className="w-5 h-5" />
+                  <div className="w-9 h-9 sm:w-10 sm:h-10 flex-shrink-0 bg-violet-100 text-violet-600 rounded-lg flex items-center justify-center">
+                    <Package className="w-4 h-4 sm:w-5 sm:h-5" />
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-3">
                       <div className="min-w-0">
-                        <h3 className="font-semibold text-gray-900 text-sm leading-snug truncate">{group.originalName}</h3>
-                        <div className="flex flex-wrap items-center gap-3 mt-1">
+                        <h3 className="font-semibold text-gray-900 text-sm leading-snug break-words sm:truncate">{group.originalName}</h3>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
                           <span className="flex items-center gap-1 text-xs text-gray-500">
-                            <Truck className="w-3 h-3" />
+                            <Truck className="w-3 h-3 shrink-0" />
                             {vendorSet.slice(0, 2).join(', ')}{vendorSet.length > 2 ? ` +${vendorSet.length - 2}` : ''}
                           </span>
                           <span className="flex items-center gap-1 text-xs text-gray-500">
-                            <History className="w-3 h-3" />
+                            <History className="w-3 h-3 shrink-0" />
                             {group.rows.length} transaksi
                           </span>
                           {latestRow?.poIn?.customer_name && (
                             <span className="flex items-center gap-1 text-xs text-gray-500">
-                              <Users className="w-3 h-3" />
+                              <Users className="w-3 h-3 shrink-0" />
                               {latestRow.poIn.customer_name}
                             </span>
                           )}
                         </div>
                       </div>
-                      <div className="flex-shrink-0 text-right">
-                        <div className="text-xs text-gray-400 mb-1">Harga Beli Rata-rata</div>
+                      <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-start gap-2 sm:gap-0 flex-shrink-0 sm:text-right">
+                        <div className="text-xs text-gray-400 sm:mb-1">Harga Beli Rata-rata</div>
                         <div className="text-sm font-semibold text-gray-900">{formatCurrency(avgBeli)}</div>
                       </div>
                     </div>
@@ -318,25 +318,25 @@ export default function Products() {
 
       {/* Detail Modal */}
       {selectedRow && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-4" onClick={() => setSelectedRow(null)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 bg-violet-100 text-violet-600 rounded-lg flex items-center justify-center">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-2 sm:p-4" onClick={() => setSelectedRow(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden max-h-[92vh] flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 bg-violet-100 text-violet-600 rounded-lg flex items-center justify-center shrink-0">
                   <Package className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="font-semibold text-gray-900 text-sm">{selectedRow.item.item_vendor}</h3>
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-gray-900 text-sm truncate">{selectedRow.item.item_vendor}</h3>
                   <p className="text-xs text-gray-500">Detail Histori Transaksi</p>
                 </div>
               </div>
-              <button onClick={() => setSelectedRow(null)} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors">
+              <button onClick={() => setSelectedRow(null)} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors shrink-0">
                 <X className="w-4 h-4 text-gray-400" />
               </button>
             </div>
 
-            <div className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <InfoBlock icon={<Truck className="w-4 h-4 text-blue-500" />} label="Vendor" value={selectedRow.vendorName} />
                 <InfoBlock icon={<Tag className="w-4 h-4 text-amber-500" />} label="Harga Beli" value={`Rp ${formatCurrency(selectedRow.hargaBeli)}`} />
                 <InfoBlock icon={<DollarSign className="w-4 h-4 text-emerald-500" />} label="Harga Jual (est.)" value={selectedRow.hargaJual > 0 ? `Rp ${formatCurrency(selectedRow.hargaJual)}` : '-'} />

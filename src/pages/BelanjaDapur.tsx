@@ -249,11 +249,11 @@ export default function BelanjaDapur() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-6">
         {/* Global Filters */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="flex items-center gap-2 bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-200">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+            <div className="flex items-center justify-between sm:justify-start gap-2 bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-200">
               <span className="text-xs text-gray-500 font-medium">Dari:</span>
               <input 
                 type="date" 
@@ -262,7 +262,7 @@ export default function BelanjaDapur() {
                 className="bg-transparent border-none text-sm p-0 focus:ring-0 text-gray-700" 
               />
             </div>
-            <div className="flex items-center gap-2 bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-200">
+            <div className="flex items-center justify-between sm:justify-start gap-2 bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-200">
               <span className="text-xs text-gray-500 font-medium">Sampai:</span>
               <input 
                 type="date" 
@@ -272,7 +272,7 @@ export default function BelanjaDapur() {
               />
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 w-full md:w-auto">
             <input 
               type="text"
               placeholder="Cari keterangan..."
@@ -283,7 +283,7 @@ export default function BelanjaDapur() {
             <Button 
               variant="secondary"
               onClick={() => window.print()}
-              className="gap-2 text-gray-600 hover:text-gray-900 whitespace-nowrap"
+              className="gap-2 text-gray-600 hover:text-gray-900 whitespace-nowrap w-full sm:w-auto"
             >
               <Printer className="w-4 h-4" />
               Cetak Laporan
@@ -420,15 +420,15 @@ export default function BelanjaDapur() {
 
       {/* Modal In */}
       {modalIn.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-              <h2 className="text-lg font-semibold text-gray-900">{modalIn.data ? 'Edit Pemasukan' : 'Tambah Pemasukan'}</h2>
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
+              <h2 className="text-base sm:text-lg font-semibold text-gray-900">{modalIn.data ? 'Edit Pemasukan' : 'Tambah Pemasukan'}</h2>
               <button onClick={() => setModalIn({ isOpen: false, data: null })} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveIn} className="p-6 space-y-4">
+            <form onSubmit={handleSaveIn} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
                 <input 
@@ -490,15 +490,15 @@ export default function BelanjaDapur() {
 
       {/* Modal Out */}
       {modalOut.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-              <h2 className="text-lg font-semibold text-gray-900">{modalOut.data ? 'Edit Pengeluaran' : 'Tambah Pengeluaran'}</h2>
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
+              <h2 className="text-base sm:text-lg font-semibold text-gray-900">{modalOut.data ? 'Edit Pengeluaran' : 'Tambah Pengeluaran'}</h2>
               <button onClick={() => setModalOut({ isOpen: false, data: null })} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveOut} className="p-6 space-y-4">
+            <form onSubmit={handleSaveOut} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
                 <input 
@@ -743,15 +743,15 @@ export default function BelanjaDapur() {
 
       {/* Modal In */}
       {modalIn.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-              <h2 className="text-lg font-semibold text-gray-900">{modalIn.data ? 'Edit Pemasukan' : 'Tambah Pemasukan'}</h2>
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
+              <h2 className="text-base sm:text-lg font-semibold text-gray-900">{modalIn.data ? 'Edit Pemasukan' : 'Tambah Pemasukan'}</h2>
               <button onClick={() => setModalIn({ isOpen: false, data: null })} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveIn} className="p-6 space-y-4">
+            <form onSubmit={handleSaveIn} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
                 <input 
@@ -820,15 +820,15 @@ export default function BelanjaDapur() {
 
       {/* Modal Out */}
       {modalOut.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-              <h2 className="text-lg font-semibold text-gray-900">{modalOut.data ? 'Edit Pengeluaran' : 'Tambah Pengeluaran'}</h2>
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
+              <h2 className="text-base sm:text-lg font-semibold text-gray-900">{modalOut.data ? 'Edit Pengeluaran' : 'Tambah Pengeluaran'}</h2>
               <button onClick={() => setModalOut({ isOpen: false, data: null })} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveOut} className="p-6 space-y-4">
+            <form onSubmit={handleSaveOut} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
                 <input 

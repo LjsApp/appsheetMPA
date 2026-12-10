@@ -192,16 +192,16 @@ export default function InternalLetters() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <PageHeader
-          title="Internal Letter"
-          subtitle={`${letters.length} Surat Pengajuan RAB`}
-        />
-        <Button onClick={() => setShowAddModal(true)} className="gap-2">
-          <Plus className="w-4 h-4" />
-          Tambah Internal Letter
-        </Button>
-      </div>
+      <PageHeader
+        title="Internal Letter"
+        subtitle={`${letters.length} Surat Pengajuan RAB`}
+        action={
+          <Button onClick={() => setShowAddModal(true)} className="gap-2">
+            <Plus className="w-4 h-4" />
+            Tambah Internal Letter
+          </Button>
+        }
+      />
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         <TableToolbar
@@ -374,21 +374,21 @@ export default function InternalLetters() {
       />
 
       {editModal.isOpen && editModal.letter && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl flex flex-col max-h-full">
-            <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-2 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl flex flex-col max-h-[92vh]">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 flex justify-between items-center shrink-0">
               <h2 className="text-base font-semibold text-gray-900">Edit Internal Letter</h2>
               <button onClick={() => setEditModal({ isOpen: false, letter: null })} className="p-1.5 hover:bg-gray-100 rounded-full transition-colors">
                 <X className="w-4 h-4 text-gray-500" />
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto">
+            <div className="p-4 sm:p-6 overflow-y-auto">
               <div className="bg-gray-50 border border-gray-100 rounded-lg px-4 py-2 text-sm text-gray-600 mb-4">
                 Vendor: <span className="font-semibold text-gray-800">{editModal.letter.vendor_name}</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Kolom Kiri */}
                 <div className="space-y-4">
                   <div>

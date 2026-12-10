@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { PageHeader, Button } from '@/components/ui';
 import { useRoles, useSaveRole, useDeleteRole } from '@/hooks/useData';
 import { Loader2, Plus, Pencil, Trash2, Shield, X, CheckSquare, Square } from 'lucide-react';
@@ -95,13 +95,16 @@ export default function Roles() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <PageHeader title="Manajemen Role & Hak Akses" subtitle={`${roles.length} role terdaftar`} />
-        <Button onClick={openNew} className="gap-2">
-          <Plus className="w-4 h-4" />
-          Tambah Role
-        </Button>
-      </div>
+      <PageHeader
+        title="Manajemen Role & Hak Akses"
+        subtitle={`${roles.length} role terdaftar`}
+        action={
+          <Button onClick={openNew} className="gap-2">
+            <Plus className="w-4 h-4" />
+            Tambah Role
+          </Button>
+        }
+      />
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         {isLoading ? (
@@ -113,6 +116,7 @@ export default function Roles() {
             Belum ada role
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-200">
               <tr>
@@ -170,20 +174,21 @@ export default function Roles() {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
       {/* Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-2 sm:p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg flex flex-col max-h-[90vh]">
-            <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 flex justify-between items-center">
               <h2 className="text-base font-semibold text-gray-900">{editingRole ? 'Edit Role' : 'Tambah Role'}</h2>
               <button onClick={() => setIsModalOpen(false)} className="p-1.5 hover:bg-gray-100 rounded-full">
                 <X className="w-4 h-4 text-gray-500" />
               </button>
             </div>
-            <div className="p-6 overflow-y-auto space-y-4">
+            <div className="p-4 sm:p-6 overflow-y-auto space-y-4">
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1.5">Nama Role</label>
                 <input

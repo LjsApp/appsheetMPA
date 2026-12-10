@@ -22,7 +22,7 @@ export default function TableToolbar({
   children,
 }: TableToolbarProps) {
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3 border-b border-gray-100 bg-white">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-b border-gray-100 bg-white">
       {/* Left: rows per page */}
       <div className="flex items-center gap-2 text-sm text-gray-600 flex-shrink-0">
         <span>Tampilkan</span>
@@ -38,9 +38,9 @@ export default function TableToolbar({
         <span>dari <strong>{totalRows}</strong> baris</span>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
         {children}
-        <div className="relative w-64">
+        <div className="relative w-full sm:w-64">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
           <input
             type="text"

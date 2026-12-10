@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Building2, Save, Upload, Loader2, X } from 'lucide-react';
 import { PageHeader, Button, FormField } from '@/components/ui';
 import { useCompany, useSaveCompany } from '@/hooks/useData';
@@ -140,7 +140,7 @@ export default function CompanySettings() {
           {/* Logo Section */}
           <div>
             <h3 className="text-sm font-semibold text-gray-900 uppercase tracking-wider mb-4">Logo Perusahaan</h3>
-            <div className="flex items-start gap-6">
+            <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-6">
               <div className="w-32 h-32 rounded-xl border-2 border-dashed border-gray-300 flex items-center justify-center bg-gray-50 overflow-hidden shrink-0 relative">
                 {logoUrl ? (
                   <>

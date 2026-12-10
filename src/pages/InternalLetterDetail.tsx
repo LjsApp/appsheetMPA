@@ -318,7 +318,7 @@ export default function InternalLetterDetail() {
           title={`Internal Letter ${letter.internal_letter_number}`}
           subtitle={`${letter.vendor_name} — ${letter.customer_name}`}
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" onClick={() => navigate(-1)}><RotateCcw className="w-4 h-4" /> Kembali</Button>
               {letter.dokumen && (
                 <a
@@ -338,7 +338,7 @@ export default function InternalLetterDetail() {
         {/* Verification Status Banner */}
         <div className="max-w-[860px] mx-auto mb-4">
           {/* Badge Status */}
-          <div className="flex items-center justify-between bg-white border border-gray-200 rounded-xl px-5 py-3 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl px-4 sm:px-5 py-3 shadow-sm">
             <div className="flex items-center gap-3">
               {letter.verification_status === 'Terverifikasi' ? (
                 <><CheckCircle className="w-5 h-5 text-emerald-500" />
@@ -395,7 +395,8 @@ export default function InternalLetterDetail() {
       </div>
 
       {/* Document */}
-      <div className="space-y-8" id="il-doc">
+      <div className="overflow-x-auto pb-2 print:overflow-visible">
+      <div className="space-y-8 min-w-[760px] print:min-w-0" id="il-doc">
 
         {/* CARD 1 — SURAT INTERNAL LETTER */}
         <div className="print-doc-card bg-white max-w-[860px] mx-auto text-[12pt] relative overflow-hidden z-0">
@@ -755,11 +756,12 @@ export default function InternalLetterDetail() {
           </div>
         )}
       </div>
+      </div>
 
       {/* Reject Modal */}
       {showRejectModal && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
               <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                 <XCircle className="w-5 h-5 text-red-500" /> Tolak Internal Letter
@@ -791,9 +793,9 @@ export default function InternalLetterDetail() {
 
       {/* Approve Modal */}
       {showApproveModal && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-gray-100 shrink-0">
               <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                 <Banknote className="w-5 h-5 text-emerald-600" /> Konfirmasi Pembayaran
               </h3>
@@ -801,11 +803,11 @@ export default function InternalLetterDetail() {
                 <X className="w-4 h-4 text-gray-400" />
               </button>
             </div>
-            <div className="p-5 space-y-5">
+            <div className="p-4 sm:p-5 space-y-5 overflow-y-auto">
               
               <div className="bg-blue-50 border border-blue-100 rounded-xl p-4">
                 <h4 className="text-sm font-semibold text-blue-900 mb-3">Informasi Transfer Vendor</h4>
-                <div className="grid grid-cols-[100px_1fr] gap-y-2 text-sm">
+                <div className="grid grid-cols-1 sm:grid-cols-[100px_1fr] gap-y-1.5 sm:gap-y-2 text-sm">
                   <div className="text-blue-700">Vendor</div>
                   <div className="font-medium text-blue-950">{vendor?.vendor_name || letter.vendor_name}</div>
                   

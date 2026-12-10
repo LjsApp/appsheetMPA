@@ -293,7 +293,7 @@ export default function InvoiceDetail() {
           title={`Invoice ${invoice.invoice_number}`}
           subtitle={`${po?.customer_name || '-'}`}
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" onClick={() => navigate('/invoices')}><RotateCcw className="w-4 h-4" /> Kembali</Button>
               {invoice.dokumen && (
                 <a
@@ -312,8 +312,8 @@ export default function InvoiceDetail() {
 
         {/* Verification Status Banner */}
         <div className="max-w-[860px] mx-auto mb-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-white border border-gray-200 rounded-xl px-5 py-3 shadow-sm gap-4">
-            <div className="flex flex-wrap items-center gap-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-white border border-gray-200 rounded-xl px-4 sm:px-5 py-3 shadow-sm gap-4">
+            <div className="flex flex-wrap items-center gap-4 sm:gap-6">
               <div className="flex items-center gap-3">
                 {invoice.verification_status === 'Terverifikasi' ? (
                   <><CheckCircle className="w-5 h-5 text-emerald-500" />
@@ -388,7 +388,8 @@ export default function InvoiceDetail() {
         </div>
       </div>
 
-      <div className="space-y-8" id="invoice-doc">
+      <div className="overflow-x-auto pb-2 print:overflow-visible">
+      <div className="space-y-8 min-w-[760px] print:min-w-0" id="invoice-doc">
 
         {/* PAGE 1 — SURAT PERMOHONAN PEMBAYARAN (SPP) */}
         <div className="print-doc-card bg-white max-w-[860px] mx-auto text-[11pt] overflow-hidden relative z-0">
@@ -860,6 +861,7 @@ export default function InvoiceDetail() {
             </table>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

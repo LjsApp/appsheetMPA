@@ -206,7 +206,7 @@ export default function EditPoInModal({ isOpen, onClose, onSuccess, poIn, usedQu
             <div className="p-4 space-y-3">
 
               {/* Row 1 */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">Nomor PO Customer <span className="text-red-500">*</span></label>
                   <input
@@ -228,7 +228,7 @@ export default function EditPoInModal({ isOpen, onClose, onSuccess, poIn, usedQu
               </div>
 
               {/* Row 2 */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">Tanggal PO</label>
                   <input

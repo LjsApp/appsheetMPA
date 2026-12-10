@@ -194,7 +194,7 @@ export default function QuotationDetail() {
           title={`Quotation ${quotation.quotation_number}`}
           subtitle={`${quotation.customer_name} · ${inquiry?.request_title || ''}`}
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" onClick={() => navigate('/quotations')}><RotateCcw className="w-4 h-4" /> Kembali</Button>
               {quotation.dokumen && (
                 <a
@@ -213,7 +213,8 @@ export default function QuotationDetail() {
       </div>
 
       {/* Quotation Document */}
-      <div className="bg-white max-w-[860px] mx-auto text-[12pt] relative overflow-hidden z-0" id="quotation-doc">
+      <div className="overflow-x-auto pb-2 print:overflow-visible">
+      <div className="bg-white max-w-[860px] min-w-[760px] print:min-w-0 mx-auto text-[12pt] relative overflow-hidden z-0" id="quotation-doc">
         
         {/* Watermark & footer — absolute on screen, fixed on print */}
         <img className="print-wm-tl" src="/watermark.png" alt="" />
@@ -414,6 +415,7 @@ export default function QuotationDetail() {
             </tr>
           </tfoot>
         </table>
+      </div>
       </div>
     </div>
   );

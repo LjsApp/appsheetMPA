@@ -20,7 +20,8 @@ import {
   UserCircle,
   ShoppingBag,
   CookingPot,
-  DatabaseZap
+  DatabaseZap,
+  X
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -142,11 +143,19 @@ export default function MainLayout() {
   }, [location.pathname, allowedPaths, roles, isSuperAdmin, navigate]);
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
     'Dokumen': true,
     'Purchase': true,
     'Settings': true,
   });
+
+  // Close mobile drawer when route changes
+  useEffect(() => {
+    setIsMobileOpen(false);
+  }, [location.pathname]);
+
+  const showLabels = isSidebarOpen || isMobileOpen;
 
   const toggle = (label: string) =>
     setOpenMenus(prev => ({ ...prev, [label]: !prev[label] }));
@@ -170,16 +179,36 @@ export default function MainLayout() {
 
   return (
     <>
-    <div className="flex h-screen bg-gray-50 text-gray-900 font-sans">
+    <div className="flex h-[100dvh] bg-gray-50 text-gray-900 font-sans overflow-hidden">
+      {/* Mobile Backdrop */}
+      {isMobileOpen && (
+        <div
+          className="fixed inset-0 bg-black/40 backdrop-blur-[1px] z-[140] md:hidden print:hidden"
+          onClick={() => setIsMobileOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
       <aside className={cn(
-        "bg-white border-r border-gray-200 flex flex-col transition-all duration-300 ease-in-out print:hidden",
-        isSidebarOpen ? "w-64" : "w-[72px]"
+        "fixed inset-y-0 left-0 z-[150] md:static md:z-auto bg-white border-r border-gray-200 flex flex-col transition-all duration-300 ease-in-out print:hidden shrink-0",
+        isMobileOpen ? "translate-x-0 w-64 shadow-xl" : "-translate-x-full md:translate-x-0",
+        showLabels ? "md:w-64" : "md:w-[72px]"
       )}>
-        <div className={cn("h-16 flex items-center border-b border-gray-200 transition-all", isSidebarOpen ? "px-5 gap-2.5" : "px-0 justify-center")}>
-          <img src="/logo.png" alt="SAPP" className="w-8 h-8 object-contain shrink-0" />
-          {isSidebarOpen && (
-            <span className="text-xl font-extrabold text-blue-700 tracking-tight">SAPP</span>
+        <div className={cn("h-14 sm:h-16 flex items-center justify-between border-b border-gray-200 transition-all shrink-0", showLabels ? "px-5" : "px-0 justify-center")}>
+          <div className={cn("flex items-center", showLabels ? "gap-2.5" : "justify-center")}>
+            <img src="/logo.png" alt="SAPP" className="w-8 h-8 object-contain shrink-0" />
+            {showLabels && (
+              <span className="text-xl font-extrabold text-blue-700 tracking-tight">SAPP</span>
+            )}
+          </div>
+          {isMobileOpen && (
+            <button
+              onClick={() => setIsMobileOpen(false)}
+              className="p-1.5 text-gray-500 hover:bg-gray-100 rounded-md md:hidden"
+              aria-label="Tutup menu"
+            >
+              <X className="w-5 h-5" />
+            </button>
           )}
         </div>
 
@@ -196,13 +225,13 @@ export default function MainLayout() {
                       to={item.path}
                       className={cn(
                         "flex items-center rounded-md text-sm font-medium transition-colors",
-                        isSidebarOpen ? "gap-3 px-3 py-2" : "justify-center p-2.5",
+                        showLabels ? "gap-3 px-3 py-2" : "justify-center p-2.5",
                         active ? "bg-blue-50 text-blue-700" : "text-gray-700 hover:bg-gray-100 hover:text-gray-900"
                       )}
-                      title={isSidebarOpen ? undefined : item.label}
+                      title={showLabels ? undefined : item.label}
                     >
                       <item.icon className={cn("w-5 h-5 flex-shrink-0", active ? "text-blue-600" : "text-gray-400")} />
-                      {isSidebarOpen && <span>{item.label}</span>}
+                      {showLabels && <span>{item.label}</span>}
                     </Link>
                   </li>
                 );
@@ -229,27 +258,27 @@ export default function MainLayout() {
                     {/* Level-1 button */}
                     <button
                       onClick={() => {
-                        if (!isSidebarOpen) setIsSidebarOpen(true);
+                        if (!showLabels) setIsSidebarOpen(true);
                         toggle(item.label);
                       }}
                       className={cn(
                         "flex items-center justify-between rounded-md text-sm font-medium transition-colors w-full",
-                        isSidebarOpen ? "px-3 py-2" : "p-2.5 justify-center",
+                        showLabels ? "px-3 py-2" : "p-2.5 justify-center",
                         topActive ? "bg-blue-50/50 text-blue-700" : "text-gray-700 hover:bg-gray-100"
                       )}
-                      title={isSidebarOpen ? undefined : item.label}
+                      title={showLabels ? undefined : item.label}
                     >
                       <div className="flex items-center gap-3">
                         <item.icon className={cn("w-5 h-5 flex-shrink-0", topActive ? "text-blue-600" : "text-gray-400")} />
-                        {isSidebarOpen && <span>{item.label}</span>}
+                        {showLabels && <span>{item.label}</span>}
                       </div>
-                      {isSidebarOpen && (
+                      {showLabels && (
                         <ChevronDown className={cn("w-4 h-4 transition-transform duration-200", isOpen ? "" : "-rotate-90")} />
                       )}
                     </button>
 
                     {/* Level-2 items */}
-                    {isSidebarOpen && isOpen && (
+                    {showLabels && isOpen && (
                       <ul className="mt-1 space-y-0.5 ml-9 border-l border-gray-200 pl-3">
                         {filteredSubmenus.map(sub => {
                           // ── Level-2 group (e.g. Purchase) ──
@@ -333,15 +362,15 @@ export default function MainLayout() {
               to="/settings/company"
               className={cn(
                 "flex items-center rounded-md text-sm font-medium transition-colors w-full",
-                isSidebarOpen ? "gap-3 px-3 py-2" : "justify-center p-2.5",
+                showLabels ? "gap-3 px-3 py-2" : "justify-center p-2.5",
                 location.pathname === '/settings/company'
                   ? "bg-blue-50 text-blue-700"
                   : "text-gray-700 hover:bg-gray-100 hover:text-gray-900"
               )}
-              title={isSidebarOpen ? undefined : "Perusahaan"}
+              title={showLabels ? undefined : "Perusahaan"}
             >
               <Building2 className={cn("w-5 h-5 flex-shrink-0", location.pathname === '/settings/company' ? "text-blue-600" : "text-gray-400")} />
-              {isSidebarOpen && <span>Perusahaan</span>}
+              {showLabels && <span>Perusahaan</span>}
             </Link>
           )}
           {isSuperAdmin && (
@@ -350,25 +379,25 @@ export default function MainLayout() {
                 to="/settings/users"
                 className={cn(
                   "flex items-center rounded-md text-sm font-medium transition-colors w-full",
-                  isSidebarOpen ? "gap-3 px-3 py-2" : "justify-center p-2.5",
+                  showLabels ? "gap-3 px-3 py-2" : "justify-center p-2.5",
                   location.pathname === '/settings/users' ? "bg-blue-50 text-blue-700" : "text-gray-700 hover:bg-gray-100 hover:text-gray-900"
                 )}
-                title={isSidebarOpen ? undefined : "Pegawai"}
+                title={showLabels ? undefined : "Pegawai"}
               >
                 <UserCircle className={cn("w-5 h-5 flex-shrink-0", location.pathname === '/settings/users' ? "text-blue-600" : "text-gray-400")} />
-                {isSidebarOpen && <span>Pegawai</span>}
+                {showLabels && <span>Pegawai</span>}
               </Link>
               <Link
                 to="/settings/roles"
                 className={cn(
                   "flex items-center rounded-md text-sm font-medium transition-colors w-full",
-                  isSidebarOpen ? "gap-3 px-3 py-2" : "justify-center p-2.5",
+                  showLabels ? "gap-3 px-3 py-2" : "justify-center p-2.5",
                   location.pathname === '/settings/roles' ? "bg-blue-50 text-blue-700" : "text-gray-700 hover:bg-gray-100 hover:text-gray-900"
                 )}
-                title={isSidebarOpen ? undefined : "Role & Akses"}
+                title={showLabels ? undefined : "Role & Akses"}
               >
                 <Shield className={cn("w-5 h-5 flex-shrink-0", location.pathname === '/settings/roles' ? "text-blue-600" : "text-gray-400")} />
-                {isSidebarOpen && <span>Role & Akses</span>}
+                {showLabels && <span>Role & Akses</span>}
               </Link>
             </>
           )}
@@ -376,16 +405,28 @@ export default function MainLayout() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Header */}
-        <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 shadow-sm z-[100] relative transition-all print:hidden">
-          <div className="flex-1 flex items-center gap-4">
-            <button 
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 rounded-md transition-colors"
+        <header className="h-14 sm:h-16 bg-white border-b border-gray-200 flex items-center justify-between px-3 sm:px-6 shadow-sm z-[100] relative transition-all print:hidden shrink-0 gap-2">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+            <button
+              onClick={() => setIsMobileOpen(true)}
+              className="p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 rounded-md transition-colors md:hidden shrink-0"
+              aria-label="Buka menu"
             >
               <Menu className="w-5 h-5" />
             </button>
+            <button 
+              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              className="p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 rounded-md transition-colors hidden md:inline-flex shrink-0"
+              aria-label="Toggle sidebar"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <Link to="/" className="flex items-center gap-2 md:hidden shrink-0">
+              <img src="/logo.png" alt="SAPP" className="w-6 h-6 object-contain" />
+              <span className="font-extrabold text-blue-700 text-base tracking-tight">SAPP</span>
+            </Link>
             {isSuperAdmin && (
               <button
                 onClick={async () => {
@@ -402,24 +443,24 @@ export default function MainLayout() {
                   }
                 }}
                 disabled={initLoading}
-                className="flex items-center gap-2 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-md text-sm font-medium transition-colors"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-md text-xs sm:text-sm font-medium transition-colors shrink-0"
+                title="Init DB & Drive"
               >
-                <DatabaseZap className="w-4 h-4" />
-                {initLoading ? 'Inisialisasi...' : 'Init DB & Drive'}
+                <DatabaseZap className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">{initLoading ? 'Inisialisasi...' : 'Init DB & Drive'}</span>
+                <span className="sm:hidden">{initLoading ? '...' : 'Init DB'}</span>
               </button>
             )}
           </div>
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 font-bold text-sm ml-2">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 font-bold text-sm shrink-0">
               {user?.name?.[0]?.toUpperCase() || 'U'}
             </div>
-            {isSidebarOpen !== false && (
-              <span className="text-sm font-medium text-gray-800">{user?.name || 'User'}</span>
-            )}
+            <span className="text-sm font-medium text-gray-800 hidden sm:inline max-w-[140px] truncate">{user?.name || 'User'}</span>
             <NotificationBell />
             <button
               onClick={handleLogout}
-              className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors ml-2"
+              className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors sm:ml-1"
               title="Logout"
             >
               <LogOut className="w-4 h-4" />
@@ -428,7 +469,7 @@ export default function MainLayout() {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-6 print:p-0 bg-gray-50/50 print:bg-white">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 print:p-0 bg-gray-50/50 print:bg-white">
           <Outlet />
         </main>
       </div>

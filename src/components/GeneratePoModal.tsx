@@ -273,7 +273,7 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
                 <p className="text-xs text-gray-500 mt-0.5">Quotation: <strong>{quotation?.quotation_number}</strong> — Customer: <strong>{quotation?.customer_name}</strong></p>
               </div>
               <div className="p-4 space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* No PO Customer */}
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">Nomor PO Customer <span className="text-red-500">*</span></label>
@@ -298,7 +298,7 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* Tanggal */}
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">Tanggal PO</label>
