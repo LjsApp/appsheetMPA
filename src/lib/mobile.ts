@@ -1,8 +1,13 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { Camera, CameraErrorCode, EncodingType } from '@capacitor/camera';
+import { PushNotifications, type ActionPerformed, type PushNotificationSchema, type Token } from '@capacitor/push-notifications';
 import { Share } from '@capacitor/share';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { fetchApi } from '@/services/api';
+import type { User } from '@/store/authStore';
+
+const FCM_TOKEN_STORAGE_KEY = 'sapp_fcm_token';
 
 export function isNativeMobile(): boolean {
   return Capacitor.isNativePlatform();
@@ -199,4 +204,127 @@ export async function shareDocument(options: {
   }
 
   return false;
+}
+
+function getPushRoute(data: Record<string, unknown> | undefined): string {
+  const type = String(data?.type || '');
+  const refType = String(data?.ref_type || '');
+  if (type === 'verification_request') return '/verifikasi';
+  if (type === 'verification_result') {
+    if (refType === 'po') return '/po';
+    if (refType === 'invoice') return '/invoices';
+    if (refType === 'internal_letter') return '/internal-letters';
+  }
+  return '/';
+}
+
+async function syncPushTokenWithBackend(token: string, user: User): Promise<void> {
+  try {
+    localStorage.setItem(FCM_TOKEN_STORAGE_KEY, token);
+    await fetchApi('registerPushToken', 'POST', {
+      token,
+      user_id: user.id,
+      role_name: user.role_name || '',
+      is_super_admin: Boolean(user.is_super_admin),
+      platform: 'android',
+    });
+  } catch (err) {
+    console.warn('[FCM] Failed to sync push token:', err);
+  }
+}
+
+export async function unregisterAndroidPushToken(): Promise<void> {
+  if (!isNativeMobile() || getMobilePlatform() !== 'android') return;
+  const token = localStorage.getItem(FCM_TOKEN_STORAGE_KEY);
+  if (!token) return;
+  try {
+    await fetchApi('unregisterPushToken', 'POST', { token });
+  } catch {
+    // Ignore network failures during logout
+  }
+}
+
+/**
+ * Initialize Firebase Cloud Messaging (FCM) push notifications on native Android.
+ * Safe no-op if google-services.json is not yet configured in android/app.
+ */
+export async function initAndroidPushNotifications(options: {
+  user: User;
+  onNavigate: (path: string) => void;
+  onNotificationReceived?: (title: string, body: string) => void;
+}): Promise<() => void> {
+  if (!isNativeMobile() || getMobilePlatform() !== 'android') {
+    return () => {};
+  }
+
+  const handles: PluginListenerHandle[] = [];
+
+  try {
+    await PushNotifications.createChannel({
+      id: 'sapp_verifikasi',
+      name: 'Notifikasi SAPP',
+      description: 'Notifikasi verifikasi dan status dokumen SAPP',
+      importance: 5,
+      visibility: 1,
+      sound: 'default',
+      vibration: true,
+    });
+  } catch {
+    // Channel may already exist or not be supported on older Android
+  }
+
+  try {
+    let perm = await PushNotifications.checkPermissions();
+    if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
+      perm = await PushNotifications.requestPermissions();
+    }
+    if (perm.receive !== 'granted') {
+      return () => {};
+    }
+
+    handles.push(
+      await PushNotifications.addListener('registration', (tokenData: Token) => {
+        if (tokenData?.value) {
+          void syncPushTokenWithBackend(tokenData.value, options.user);
+        }
+      })
+    );
+
+    handles.push(
+      await PushNotifications.addListener('registrationError', (err) => {
+        console.warn('[FCM] Registration skipped/failed:', err?.error || err);
+      })
+    );
+
+    handles.push(
+      await PushNotifications.addListener('pushNotificationReceived', (notification: PushNotificationSchema) => {
+        const title = notification.title || 'Notifikasi SAPP';
+        const body = notification.body || '';
+        options.onNotificationReceived?.(title, body);
+      })
+    );
+
+    handles.push(
+      await PushNotifications.addListener('pushNotificationActionPerformed', (action: ActionPerformed) => {
+        const route = getPushRoute(action.notification?.data as Record<string, unknown> | undefined);
+        options.onNavigate(route);
+      })
+    );
+
+    await PushNotifications.register();
+
+    // If token was already cached from an earlier registration, re-bind to current user
+    const cachedToken = localStorage.getItem(FCM_TOKEN_STORAGE_KEY);
+    if (cachedToken) {
+      void syncPushTokenWithBackend(cachedToken, options.user);
+    }
+  } catch (err) {
+    console.warn('[FCM] Push initialization skipped:', err);
+  }
+
+  return () => {
+    handles.forEach((h) => {
+      void h.remove();
+    });
+  };
 }

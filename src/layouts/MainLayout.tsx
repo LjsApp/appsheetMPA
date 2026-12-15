@@ -27,6 +27,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useAuthStore } from '@/store/authStore';
 import { useRoles, useNotifications, fetchApi } from '@/hooks/useData';
+import { unregisterAndroidPushToken } from '@/lib/mobile';
 import NotificationBell from '@/components/NotificationBell';
 import Toaster from '@/components/Toaster';
 
@@ -124,6 +125,7 @@ export default function MainLayout() {
   }, [user, roles]);
 
   const handleLogout = () => {
+    void unregisterAndroidPushToken();
     logout();
     navigate('/login', { replace: true });
   };

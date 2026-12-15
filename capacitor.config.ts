@@ -19,6 +19,9 @@ const config: CapacitorConfig = {
       backgroundColor: '#ffffff',
       overlaysWebView: false,
     },
+    PushNotifications: {
+      presentationOptions: ['badge', 'sound', 'alert'],
+    },
   },
 };
 

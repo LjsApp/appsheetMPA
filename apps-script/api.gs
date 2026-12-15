@@ -46,6 +46,7 @@ function routeRequest(action, method, body, params) {
         'users', 'roles', 'customers', 'pics', 'vendors', 'pic_vendors', 'products', 
         'inquiries', 'sourcing_requests', 'vendor_quotations', 'neracas', 'quotations', 
         'po_in', 'po_out', 'surat_jalan', 'invoices', 'internal_letters', 'notifications', 
+        'push_tokens',
         'belanja_dapur_in', 'belanja_dapur_out', 'belanja_proyek_in', 'belanja_proyek_out', 
         'company', 'vendor_discounts'
       ];
@@ -1067,15 +1068,46 @@ function routeRequest(action, method, body, params) {
       }
     }
 
-    // Notifications
+    // Notifications & Push Tokens (FCM)
+    case 'registerPushToken': {
+      if (!body.token) throw new Error('Token FCM wajib diisi');
+      var tokenRecord = {
+        id: body.id || ('PTK-' + Date.now()),
+        token: String(body.token),
+        user_id: String(body.user_id || ''),
+        role_name: String(body.role_name || ''),
+        is_super_admin: body.is_super_admin === true,
+        platform: String(body.platform || 'android'),
+        updated_date: new Date().toISOString()
+      };
+      try { return updateRecord('push_tokens', 'token', tokenRecord); }
+      catch (e) { return addRecord('push_tokens', tokenRecord); }
+    }
+    case 'unregisterPushToken': {
+      if (!body.token) return false;
+      return deleteRecord('push_tokens', 'token', String(body.token));
+    }
     case 'getNotifications':
       return getRecords('notifications');
-    case 'saveNotification':
+    case 'saveNotification': {
+      var savedNotif;
+      var isNewNotif = false;
       if (body.id) {
-        try { return updateRecord('notifications', 'id', body); }
-        catch (e) { return addRecord('notifications', body); }
+        try {
+          savedNotif = updateRecord('notifications', 'id', body);
+        } catch (e) {
+          savedNotif = addRecord('notifications', body);
+          isNewNotif = true;
+        }
+      } else {
+        savedNotif = addRecord('notifications', body);
+        isNewNotif = true;
       }
-      return addRecord('notifications', body);
+      if (isNewNotif) {
+        try { sendPushNotificationForRecord_(savedNotif); } catch (fcmErr) { Logger.log('FCM error: ' + fcmErr); }
+      }
+      return savedNotif;
+    }
     case 'deleteNotification':
       return deleteRecord('notifications', 'id', body.id);
 
