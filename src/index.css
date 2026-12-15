@@ -70,3 +70,17 @@
 table th {
   white-space: nowrap;
 }
+
+/* ─── Mobile / Capacitor Safe Area & Touch UX ──────────────────────────────── */
+html, body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

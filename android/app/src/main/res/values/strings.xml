@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SAPP</string>
+    <string name="title_activity_main">SAPP</string>
+    <string name="package_name">com.mpa.sapp</string>
+    <string name="custom_url_scheme">com.mpa.sapp</string>
+</resources>

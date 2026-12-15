@@ -1,11 +1,13 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo } from 'react';
 import { PageHeader, Button } from '@/components/ui';
+import CameraUploadControls from '@/components/CameraUploadControls';
+import { prepareUploadPayload } from '@/lib/mobile';
 import { 
   useBelanjaProyekIn, useSaveBelanjaProyekIn, useDeleteBelanjaProyekIn,
   useBelanjaProyekOut, useSaveBelanjaProyekOut, useDeleteBelanjaProyekOut,
   usePurchaseOrders, useUploadFile, useCompany
 } from '@/hooks/useData';
-import { Loader2, Plus, Pencil, Trash2, ArrowDownCircle, ArrowUpCircle, Wallet, FileText, X, Upload, Printer, MapPin, Phone, Mail, AtSign } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, ArrowDownCircle, ArrowUpCircle, Wallet, FileText, X, Printer, MapPin, Phone, Mail, AtSign } from 'lucide-react';
 import { formatCurrency, formatDate, getDriveImageUrl } from '@/lib/utils';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import type { BelanjaPemasukan, BelanjaPengeluaran } from '@/types';
@@ -50,8 +52,6 @@ export default function BelanjaProyek() {
   const [fileOut, setFileOut] = useState<File | null>(null);
 
   const [isSaving, setIsSaving] = useState(false);
-  const fileInputInRef = useRef<HTMLInputElement>(null);
-  const fileInputOutRef = useRef<HTMLInputElement>(null);
 
   // Filtered Data
   const filteredIn = useMemo(() => {
@@ -94,22 +94,14 @@ export default function BelanjaProyek() {
     return parseInt(val.replace(/[^\d]/g, ''), 10) || 0;
   };
 
-  const readFileAsBase64 = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve((reader.result as string).split(',')[1]);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-
   const handleSaveIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
     try {
       let url = modalIn.data?.bukti_tf || '';
       if (fileIn) {
-        const base64 = await readFileAsBase64(fileIn);
-        url = await uploadFile.mutateAsync({ filename: fileIn.name, mimeType: fileIn.type, base64 });
+        const payloadFile = await prepareUploadPayload(fileIn);
+        url = await uploadFile.mutateAsync(payloadFile);
       }
       
       const payload: Partial<BelanjaPemasukan> = {
@@ -140,8 +132,8 @@ export default function BelanjaProyek() {
     try {
       let url = modalOut.data?.bukti_foto || '';
       if (fileOut) {
-        const base64 = await readFileAsBase64(fileOut);
-        url = await uploadFile.mutateAsync({ filename: fileOut.name, mimeType: fileOut.type, base64 });
+        const payloadFile = await prepareUploadPayload(fileOut);
+        url = await uploadFile.mutateAsync(payloadFile);
       }
       
       const payload: Partial<BelanjaPengeluaran> = {
@@ -312,7 +304,39 @@ export default function BelanjaProyek() {
                 <Plus className="w-3.5 h-3.5" /> Tambah
               </Button>
             </div>
-            <div className="overflow-x-auto min-h-[300px]">
+            <div className="md:hidden divide-y divide-gray-100">
+              {isLoading ? (
+                <div className="py-8 text-center text-gray-500 text-sm">Memuat...</div>
+              ) : paginatedIn.length === 0 ? (
+                <div className="py-8 text-center text-gray-400 text-sm">Tidak ada pemasukan</div>
+              ) : (
+                paginatedIn.map((item: any) => (
+                  <div key={`m-pin-${item.id}`} className="p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs text-gray-500">{formatDate(item.tanggal)}</div>
+                        <div className="text-sm font-medium text-gray-900 mt-0.5">{item.keterangan || '-'}</div>
+                      </div>
+                      <div className="text-sm font-bold text-emerald-600 shrink-0">+{formatCurrency(item.nominal)}</div>
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <div>
+                        {item.bukti_tf ? (
+                          <a href={item.bukti_tf} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 bg-blue-50 px-2 py-1 rounded">
+                            <FileText className="w-3.5 h-3.5" /> Bukti
+                          </a>
+                        ) : <span className="text-xs text-gray-300">Tanpa bukti</span>}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => openEditIn(item)} className="p-1.5 text-amber-600 bg-amber-50 rounded" title="Edit"><Pencil className="w-4 h-4" /></button>
+                        <button onClick={() => setDeleteModal({ isOpen: true, id: item.id, type: 'in', title: 'Hapus data ini?' })} className="p-1.5 text-red-600 bg-red-50 rounded" title="Hapus"><Trash2 className="w-4 h-4" /></button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="hidden md:block overflow-x-auto min-h-[300px]">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50/50">
@@ -373,7 +397,39 @@ export default function BelanjaProyek() {
                 <Plus className="w-3.5 h-3.5" /> Tambah
               </Button>
             </div>
-            <div className="overflow-x-auto min-h-[300px]">
+            <div className="md:hidden divide-y divide-gray-100">
+              {isLoading ? (
+                <div className="py-8 text-center text-gray-500 text-sm">Memuat...</div>
+              ) : paginatedOut.length === 0 ? (
+                <div className="py-8 text-center text-gray-400 text-sm">Tidak ada pengeluaran</div>
+              ) : (
+                paginatedOut.map((item: any) => (
+                  <div key={`m-pout-${item.id}`} className="p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs text-gray-500">{formatDate(item.tanggal)} · PO: {item.po_out_number || '-'}</div>
+                        <div className="text-sm font-medium text-gray-900 mt-0.5">{item.keterangan || '-'}</div>
+                      </div>
+                      <div className="text-sm font-bold text-red-600 shrink-0">-{formatCurrency(item.nominal)}</div>
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <div>
+                        {item.bukti_foto ? (
+                          <a href={item.bukti_foto} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 bg-blue-50 px-2 py-1 rounded">
+                            <FileText className="w-3.5 h-3.5" /> Bukti
+                          </a>
+                        ) : <span className="text-xs text-gray-300">Tanpa bukti</span>}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => openEditOut(item)} className="p-1.5 text-amber-600 bg-amber-50 rounded" title="Edit"><Pencil className="w-4 h-4" /></button>
+                        <button onClick={() => setDeleteModal({ isOpen: true, id: item.id, type: 'out', title: 'Hapus data ini?' })} className="p-1.5 text-red-600 bg-red-50 rounded" title="Hapus"><Trash2 className="w-4 h-4" /></button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="hidden md:block overflow-x-auto min-h-[300px]">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50/50">
@@ -473,19 +529,13 @@ export default function BelanjaProyek() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Bukti Transfer</label>
-                <input 
-                  type="file" 
-                  ref={fileInputInRef}
-                  onChange={e => setFileIn(e.target.files?.[0] || null)}
-                  className="hidden" 
+                <CameraUploadControls
                   accept="image/*,.pdf"
+                  fileName={fileIn?.name || null}
+                  existingLabel={modalIn.data?.bukti_tf ? 'File tersimpan' : undefined}
+                  onFileSelect={setFileIn}
+                  onClear={() => setFileIn(null)}
                 />
-                <div className="flex items-center gap-2">
-                  <Button type="button" variant="secondary" onClick={() => fileInputInRef.current?.click()}>
-                    <Upload className="w-4 h-4 mr-2" /> Upload
-                  </Button>
-                  <span className="text-sm text-gray-500 truncate">{fileIn?.name || (modalIn.data?.bukti_tf ? 'File tersimpan' : 'Pilih file')}</span>
-                </div>
               </div>
               <div className="pt-4 flex justify-end gap-3">
                 <Button type="button" variant="secondary" onClick={() => setModalIn({ isOpen: false, data: null })}>Batal</Button>
@@ -556,19 +606,13 @@ export default function BelanjaProyek() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Bukti Foto / Nota</label>
-                <input 
-                  type="file" 
-                  ref={fileInputOutRef}
-                  onChange={e => setFileOut(e.target.files?.[0] || null)}
-                  className="hidden" 
+                <CameraUploadControls
                   accept="image/*,.pdf"
+                  fileName={fileOut?.name || null}
+                  existingLabel={modalOut.data?.bukti_foto ? 'File tersimpan' : undefined}
+                  onFileSelect={setFileOut}
+                  onClear={() => setFileOut(null)}
                 />
-                <div className="flex items-center gap-2">
-                  <Button type="button" variant="secondary" onClick={() => fileInputOutRef.current?.click()}>
-                    <Upload className="w-4 h-4 mr-2" /> Upload
-                  </Button>
-                  <span className="text-sm text-gray-500 truncate">{fileOut?.name || (modalOut.data?.bukti_foto ? 'File tersimpan' : 'Pilih file')}</span>
-                </div>
               </div>
               <div className="pt-4 flex justify-end gap-3">
                 <Button type="button" variant="secondary" onClick={() => setModalOut({ isOpen: false, data: null })}>Batal</Button>
@@ -811,26 +855,17 @@ export default function BelanjaProyek() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Bukti Transfer</label>
-                <input 
-                  type="file" 
-                  ref={fileInputInRef}
-                  onChange={e => setFileIn(e.target.files?.[0] || null)}
-                  className="hidden" 
+                <CameraUploadControls
                   accept="image/*,.pdf"
+                  fileName={fileIn?.name || null}
+                  onFileSelect={setFileIn}
+                  onClear={() => setFileIn(null)}
                 />
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
-                    <Button type="button" variant="secondary" onClick={() => fileInputInRef.current?.click()}>
-                      <Upload className="w-4 h-4 mr-2" /> {modalIn.data?.bukti_tf ? 'Upload Baru' : 'Upload'}
-                    </Button>
-                    <span className="text-sm text-gray-500 truncate">{fileIn?.name || (modalIn.data?.bukti_tf ? '' : 'Pilih file')}</span>
-                  </div>
-                  {!fileIn && modalIn.data?.bukti_tf && (
-                    <a href={modalIn.data.bukti_tf} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline flex items-center gap-1 w-fit">
-                      <FileText className="w-3 h-3" /> Lihat dokumen tersimpan
-                    </a>
-                  )}
-                </div>
+                {!fileIn && modalIn.data?.bukti_tf && (
+                  <a href={modalIn.data.bukti_tf} target="_blank" rel="noopener noreferrer" className="mt-2 text-xs text-blue-600 hover:underline flex items-center gap-1 w-fit">
+                    <FileText className="w-3 h-3" /> Lihat dokumen tersimpan
+                  </a>
+                )}
               </div>
               <div className="pt-4 flex justify-end gap-3">
                 <Button type="button" variant="secondary" onClick={() => setModalIn({ isOpen: false, data: null })}>Batal</Button>
@@ -901,26 +936,17 @@ export default function BelanjaProyek() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Bukti Foto / Nota</label>
-                <input 
-                  type="file" 
-                  ref={fileInputOutRef}
-                  onChange={e => setFileOut(e.target.files?.[0] || null)}
-                  className="hidden" 
+                <CameraUploadControls
                   accept="image/*,.pdf"
+                  fileName={fileOut?.name || null}
+                  onFileSelect={setFileOut}
+                  onClear={() => setFileOut(null)}
                 />
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
-                    <Button type="button" variant="secondary" onClick={() => fileInputOutRef.current?.click()}>
-                      <Upload className="w-4 h-4 mr-2" /> {modalOut.data?.bukti_foto ? 'Upload Baru' : 'Upload'}
-                    </Button>
-                    <span className="text-sm text-gray-500 truncate">{fileOut?.name || (modalOut.data?.bukti_foto ? '' : 'Pilih file')}</span>
-                  </div>
-                  {!fileOut && modalOut.data?.bukti_foto && (
-                    <a href={modalOut.data.bukti_foto} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline flex items-center gap-1 w-fit">
-                      <FileText className="w-3 h-3" /> Lihat dokumen tersimpan
-                    </a>
-                  )}
-                </div>
+                {!fileOut && modalOut.data?.bukti_foto && (
+                  <a href={modalOut.data.bukti_foto} target="_blank" rel="noopener noreferrer" className="mt-2 text-xs text-blue-600 hover:underline flex items-center gap-1 w-fit">
+                    <FileText className="w-3 h-3" /> Lihat dokumen tersimpan
+                  </a>
+                )}
               </div>
               <div className="pt-4 flex justify-end gap-3">
                 <Button type="button" variant="secondary" onClick={() => setModalOut({ isOpen: false, data: null })}>Batal</Button>

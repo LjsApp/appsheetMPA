@@ -1,6 +1,7 @@
 import { Routes, Route } from 'react-router-dom';
 import MainLayout from './layouts/MainLayout';
 import ProtectedRoute from './components/ProtectedRoute';
+import MobileLifecycle from './components/MobileLifecycle';
 import Login from './pages/Login';
 import Setup from './pages/Setup';
 import Dashboard from './pages/Dashboard';
@@ -39,7 +40,9 @@ const Placeholder = ({ title }: { title: string }) => (
 
 function App() {
   return (
-    <Routes>
+    <>
+      <MobileLifecycle />
+      <Routes>
       <Route path="/setup" element={<Setup />} />
       <Route path="/login" element={<Login />} />
       <Route element={<ProtectedRoute />}>
@@ -74,6 +77,7 @@ function App() {
         </Route>
       </Route>
     </Routes>
+    </>
   );
 }
 

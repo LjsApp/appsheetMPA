@@ -9,6 +9,8 @@ import type { POIn } from '@/types';
 import { useAuthStore } from '@/store/authStore';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
 import SearchableSelect from '@/components/SearchableSelect';
+import CameraUploadControls from '@/components/CameraUploadControls';
+import { prepareUploadPayload } from '@/lib/mobile';
 import { toast } from '@/store/toastStore';
 
 export default function SuratJalanList() {
@@ -179,7 +181,81 @@ export default function SuratJalanList() {
             <p className="text-sm mt-1">Klik tombol "Tambah SJ" untuk membuat Surat Jalan baru.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            <div className="md:hidden divide-y divide-gray-100">
+              {paginatedData.map((item) => {
+                const resis = parseResiData(item);
+                return (
+                  <div key={`m-sj-${item.id}`} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-xs font-bold text-blue-700">{item.sj_number}</div>
+                        <div className="text-sm font-semibold text-gray-900 truncate">{item.customer_name}</div>
+                        <div className="text-xs text-gray-500 font-mono">{item.no_po}</div>
+                      </div>
+                      <span className="text-[11px] text-gray-400 shrink-0">
+                        {new Date(item.created_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </span>
+                    </div>
+                    {item.ekspedisi && (
+                      <span className="inline-block font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded text-[11px]">{item.ekspedisi}</span>
+                    )}
+                    {resis.length > 0 && (
+                      <div className="space-y-1.5">
+                        {resis.map((r: any, idx: number) => (
+                          <div key={idx} className="bg-gray-50 px-2.5 py-1.5 rounded border border-gray-100 flex items-center justify-between gap-2 text-xs">
+                            <div className="min-w-0">
+                              <span className="font-semibold text-gray-700">{r.ekspedisi || 'Ekspedisi -'}</span>
+                              <span className="text-gray-400 mx-1">·</span>
+                              <span className="font-mono text-gray-500">{r.no_resi || '-'}</span>
+                            </div>
+                            {r.url && (
+                              <a href={r.url} target="_blank" rel="noreferrer" className="text-blue-600 shrink-0">
+                                <FileText className="w-4 h-4" />
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        onClick={() => {
+                          setEditSjId(item.id);
+                          setEditSjNumber(item.sj_number || '');
+                          setEditEkspedisi(item.ekspedisi || '');
+                          setEditCreatedDate(item.created_date ? new Date(item.created_date).toISOString().split('T')[0] : '');
+                          const po = poIns.find(p => p.id === item.po_in_id);
+                          const cust = customers.find(c => c.id === po?.customer_id || c.company_name === po?.customer_name);
+                          const opts: { label: string; value: string }[] = [];
+                          if (cust?.office_address) opts.push({ label: 'Alamat Kantor', value: cust.office_address });
+                          if (cust?.warehouse_address) opts.push({ label: 'Alamat Gudang', value: cust.warehouse_address });
+                          setAddressOptions(opts);
+                          setEditDeliveryAddress((item.delivery_address as any) || opts[0]?.value || '');
+                          setEditResiList(parseResiData(item));
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-medium text-orange-600 bg-orange-50 rounded-lg flex items-center gap-1"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                      <button
+                        onClick={() => navigate(`/surat-jalan/${item.id}`)}
+                        className="px-2.5 py-1.5 text-xs font-medium text-blue-600 bg-blue-50 rounded-lg flex items-center gap-1"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Detail
+                      </button>
+                      <button
+                        onClick={() => handleDelete(item.id, item.sj_number || 'Tanpa Nomor')}
+                        className="px-2.5 py-1.5 text-xs font-medium text-red-600 bg-red-50 rounded-lg flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
             <table className="min-w-full text-sm divide-y divide-gray-100">
               <thead className="bg-gray-50">
                 <tr>
@@ -278,6 +354,7 @@ export default function SuratJalanList() {
               </tbody>
             </table>
           </div>
+          </>
         )}
         {totalPages > 1 && (
           <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-gray-100 text-sm">
@@ -477,21 +554,25 @@ export default function SuratJalanList() {
                         </div>
                         <div>
                           <label className="block text-[11px] font-medium text-gray-600 mb-1">Foto Resi</label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="file"
-                              onChange={e => {
-                                const newArr = [...editResiList];
-                                newArr[idx].file = e.target.files?.[0] || null;
-                                setEditResiList(newArr);
-                              }}
-                              className="w-full text-[11px] text-gray-500 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[11px] file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-                              accept="image/*,.pdf"
-                            />
-                            {resi.url && !resi.file && (
-                              <a href={resi.url} target="_blank" rel="noreferrer" className="shrink-0 text-[11px] text-blue-600 hover:underline">Lihat Foto</a>
-                            )}
-                          </div>
+                          <CameraUploadControls
+                            compact
+                            accept="image/*,.pdf"
+                            fileName={resi.file?.name || null}
+                            existingLabel={resi.url ? 'Foto resi tersimpan' : undefined}
+                            onFileSelect={(file) => {
+                              const newArr = [...editResiList];
+                              newArr[idx].file = file;
+                              setEditResiList(newArr);
+                            }}
+                            onClear={() => {
+                              const newArr = [...editResiList];
+                              newArr[idx].file = null;
+                              setEditResiList(newArr);
+                            }}
+                          />
+                          {resi.url && !resi.file && (
+                            <a href={resi.url} target="_blank" rel="noreferrer" className="inline-block mt-1 text-[11px] text-blue-600 hover:underline">Lihat Foto Tersimpan</a>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -513,20 +594,15 @@ export default function SuratJalanList() {
                       for (const resi of editResiList) {
                         let finalUrl = resi.url;
                         if (resi.file) {
-                          const ext = resi.file.name.includes('.') ? resi.file.name.split('.').pop() : '';
                           const sjNum = existingSj.sj_number || '';
                           const cCode = customers.find(c => c.id === existingSj.customer_id)?.code || '';
+                          const prepared = await prepareUploadPayload(resi.file);
+                          const ext = prepared.filename.includes('.') ? prepared.filename.split('.').pop() : '';
                           const finalFilename = `PT MPA_${sjNum}_${cCode}${editResiList.length > 1 ? '_' + (editResiList.indexOf(resi) + 1) : ''}${ext ? '.' + ext : ''}`;
-                          
-                          const base64 = await new Promise<string>((resolve) => {
-                            const reader = new FileReader();
-                            reader.onload = () => resolve((reader.result as string).split(',')[1]);
-                            reader.readAsDataURL(resi.file!);
-                          });
                           const res = await uploadFile.mutateAsync({ 
                             filename: finalFilename, 
-                            mimeType: resi.file.type, 
-                            base64,
+                            mimeType: prepared.mimeType, 
+                            base64: prepared.base64,
                             module: 'Surat Jalan',
                             entityName: existingSj.customer_name || existingSj.customer_id || '',
                             docReference: existingSj.sj_number || existingSj.id

@@ -6,6 +6,8 @@ import PODetail from '@/pages/PODetail';
 import SuratJalanDetail from '@/pages/SuratJalanDetail';
 import InvoiceDetail from '@/pages/InvoiceDetail';
 import InternalLetterDetail from '@/pages/InternalLetterDetail';
+import { ENV } from '@/config/env';
+import { isNativeMobile } from '@/lib/mobile';
 
 // Separate QueryClient for the hidden render — fresh data, no cache conflicts
 const pdfQueryClient = new QueryClient({
@@ -176,16 +178,15 @@ export async function generateAndUploadPdf({
           // 3. Build a complete HTML page including all app CSS
           const fullHtml = buildHtmlPage(element as HTMLElement);
 
-          // 4. Detect local dev environment — Puppeteer API only available on Vercel
+          // 4. Detect local dev / native Capacitor without hosted PDF API URL
           const isLocalDev = window.location.hostname === 'localhost' ||
                              window.location.hostname === '127.0.0.1';
+          const pdfApiBase = ENV.PDF_API_BASE_URL.replace(/\/$/, '');
 
-          if (isLocalDev) {
-            // On localhost, /api/generate-pdf doesn't exist (Vercel serverless only).
-            // Skip PDF upload silently — it will work correctly in production.
+          if ((isLocalDev || isNativeMobile()) && !pdfApiBase) {
+            // On localhost or native Capacitor without PDF_API_BASE_URL, /api/generate-pdf isn't available locally.
             console.info(
-              `[PDF] Skipping PDF upload on localhost — run "vercel dev" or deploy to Vercel to test PDF generation.\n` +
-              `[PDF] You can still use the browser's Ctrl+P → Save as PDF to get the print preview.`
+              `[PDF] Skipping PDF upload on ${isNativeMobile() ? 'Capacitor mobile (set ENV.PDF_API_BASE_URL to enable)' : 'localhost'}.`
             );
             root.unmount();
             container.remove();
@@ -194,7 +195,7 @@ export async function generateAndUploadPdf({
           }
 
           // 5. Call Vercel serverless function (Puppeteer) to generate PDF
-          const response = await fetch('/api/generate-pdf', {
+          const response = await fetch(`${pdfApiBase}/api/generate-pdf`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ html: fullHtml }),

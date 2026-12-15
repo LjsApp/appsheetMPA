@@ -26,7 +26,7 @@ import {
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useAuthStore } from '@/store/authStore';
-import { useRoles, fetchApi } from '@/hooks/useData';
+import { useRoles, useNotifications, fetchApi } from '@/hooks/useData';
 import NotificationBell from '@/components/NotificationBell';
 import Toaster from '@/components/Toaster';
 
@@ -87,7 +87,19 @@ export default function MainLayout() {
   const navigate = useNavigate();
   const { user, logout } = useAuthStore();
   const { data: roles = [] } = useRoles();
+  const { data: notifications = [] } = useNotifications();
   const [initLoading, setInitLoading] = useState(false);
+
+  const unreadVerifCount = useMemo(() => {
+    return notifications.filter((n) => {
+      const isUnread = n.is_read === false || n.is_read === 'FALSE' || n.is_read === 'false';
+      if (!isUnread || n.type !== 'verification_request') return false;
+      if (n.to_user_id === 'pimpinan') {
+        return user?.role_name?.toLowerCase() === 'pimpinan' || user?.is_super_admin;
+      }
+      return n.to_user_id === user?.id;
+    }).length;
+  }, [notifications, user]);
 
   // Compute allowed paths for current user
   const allowedPaths = useMemo(() => {
@@ -407,7 +419,7 @@ export default function MainLayout() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Header */}
-        <header className="h-14 sm:h-16 bg-white border-b border-gray-200 flex items-center justify-between px-3 sm:px-6 shadow-sm z-[100] relative transition-all print:hidden shrink-0 gap-2">
+        <header className="min-h-14 sm:min-h-16 pt-safe bg-white border-b border-gray-200 flex items-center justify-between px-3 sm:px-6 shadow-sm z-[100] relative transition-all print:hidden shrink-0 gap-2">
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <button
               onClick={() => setIsMobileOpen(true)}
@@ -469,9 +481,114 @@ export default function MainLayout() {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 print:p-0 bg-gray-50/50 print:bg-white">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 pb-24 md:pb-6 print:p-0 bg-gray-50/50 print:bg-white">
           <Outlet />
         </main>
+
+        {/* Mobile Bottom Navigation */}
+        <nav
+          aria-label="Navigasi Mobile"
+          className="md:hidden fixed bottom-0 inset-x-0 z-[120] bg-white/95 backdrop-blur border-t border-gray-200 pb-safe print:hidden"
+        >
+          <div className="grid grid-flow-col auto-cols-fr h-15">
+            {canAccess('/') && (
+              <Link
+                to="/"
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+                  isPathActive('/') ? 'text-blue-600' : 'text-gray-500'
+                )}
+              >
+                <LayoutDashboard className="w-5 h-5" />
+                <span>Dashboard</span>
+              </Link>
+            )}
+            {canAccess('/verifikasi') ? (
+              <Link
+                to="/verifikasi"
+                className={cn(
+                  'relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+                  isPathActive('/verifikasi') ? 'text-blue-600' : 'text-gray-500'
+                )}
+              >
+                <div className="relative">
+                  <FileCheck2 className="w-5 h-5" />
+                  {unreadVerifCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                      {unreadVerifCount > 9 ? '9+' : unreadVerifCount}
+                    </span>
+                  )}
+                </div>
+                <span>Verifikasi</span>
+              </Link>
+            ) : canAccess('/inquiries') ? (
+              <Link
+                to="/inquiries"
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+                  isPathActive('/inquiries') ? 'text-blue-600' : 'text-gray-500'
+                )}
+              >
+                <FileText className="w-5 h-5" />
+                <span>Inquiries</span>
+              </Link>
+            ) : null}
+            {canAccess('/belanja-proyek') ? (
+              <Link
+                to="/belanja-proyek"
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+                  isPathActive('/belanja-proyek') ? 'text-blue-600' : 'text-gray-500'
+                )}
+              >
+                <ShoppingBag className="w-5 h-5" />
+                <span>Belanja</span>
+              </Link>
+            ) : canAccess('/belanja-dapur') ? (
+              <Link
+                to="/belanja-dapur"
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+                  isPathActive('/belanja-dapur') ? 'text-blue-600' : 'text-gray-500'
+                )}
+              >
+                <CookingPot className="w-5 h-5" />
+                <span>Dapur</span>
+              </Link>
+            ) : null}
+            {canAccess('/surat-jalan') ? (
+              <Link
+                to="/surat-jalan"
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+                  isPathActive('/surat-jalan') ? 'text-blue-600' : 'text-gray-500'
+                )}
+              >
+                <FileText className="w-5 h-5" />
+                <span>Surat Jalan</span>
+              </Link>
+            ) : canAccess('/quotations') ? (
+              <Link
+                to="/quotations"
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+                  isPathActive('/quotations') ? 'text-blue-600' : 'text-gray-500'
+                )}
+              >
+                <FileCheck2 className="w-5 h-5" />
+                <span>Quotation</span>
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setIsMobileOpen(true)}
+              className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-gray-500 active:text-blue-600"
+            >
+              <Menu className="w-5 h-5" />
+              <span>Menu</span>
+            </button>
+          </div>
+        </nav>
       </div>
     </div>
     <Toaster />

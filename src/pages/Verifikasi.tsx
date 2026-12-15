@@ -1,9 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { usePurchaseOrders, useInvoices, useInternalLetters, useSavePurchaseOrder, useSaveInvoice, useSaveInternalLetter, useSaveNotification, usePoIns, useUsers, useVendors, useUploadFile, useNotifications } from '@/hooks/useData';
 import { useAuthStore } from '@/store/authStore';
 import { PageHeader } from '@/components/ui';
-import { Loader2, Check, X, FileText, ShoppingCart, Receipt, Mail, Upload, Banknote } from 'lucide-react';
+import CameraUploadControls from '@/components/CameraUploadControls';
+import { prepareUploadPayload } from '@/lib/mobile';
+import { Loader2, Check, X, FileText, ShoppingCart, Receipt, Mail, Banknote } from 'lucide-react';
 import { formatDate, formatCurrency } from '@/lib/utils';
 import type { PurchaseOrder, Invoice, InternalLetter } from '@/types';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
@@ -39,7 +41,6 @@ export default function Verifikasi() {
   const [buktiUrl, setBuktiUrl] = useState<string | null>(null);
   const [isUploadingBukti, setIsUploadingBukti] = useState(false);
   const [isProcessingIL, setIsProcessingIL] = useState(false);
-  const buktiInputRef = useRef<HTMLInputElement>(null);
 
   // Pending items
   const pendingPOs = purchaseOrders.filter(p => p.verification_status === 'Menunggu Verifikasi').sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime());
@@ -167,12 +168,8 @@ export default function Verifikasi() {
   const handleBuktiUpload = async (file: File) => {
     setIsUploadingBukti(true);
     try {
-      const base64 = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve((reader.result as string).split(',')[1]);
-        reader.readAsDataURL(file);
-      });
-      const url = await uploadFile.mutateAsync({ filename: file.name, mimeType: file.type, base64 });
+      const payload = await prepareUploadPayload(file);
+      const url = await uploadFile.mutateAsync(payload);
       setBuktiUrl(typeof url === 'string' ? url : (url as any)?.url);
     } catch { alert('Gagal mengupload bukti transfer'); }
     finally { setIsUploadingBukti(false); }
@@ -333,7 +330,48 @@ export default function Verifikasi() {
         <div className="p-0 overflow-x-auto">
           {/* ─── PO Out Tab ─── */}
           {activeTab === 'po' && (
-            <table className="w-full text-left border-collapse">
+            <>
+              <div className="md:hidden divide-y divide-gray-100">
+                {groupedPOs.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-gray-400">
+                    <Check className="w-8 h-8 mx-auto mb-2 text-gray-300" />
+                    <p className="text-sm">Tidak ada PO Out yang menunggu verifikasi.</p>
+                  </div>
+                ) : (
+                  groupedPOs.flat().map((po) => {
+                    const poIn = poIns.find(p => p.quotation_id === po.quotation_id);
+                    return (
+                      <div key={`m-po-${po.id}`} className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-sm font-bold text-blue-700">{po.po_number}</span>
+                              {po.type && po.type !== 'Full' && (
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-bold ${po.type === 'DP' ? 'bg-orange-100 text-orange-700' : 'bg-blue-100 text-blue-700'}`}>{po.type}</span>
+                              )}
+                            </div>
+                            <p className="text-sm font-semibold text-gray-900 mt-0.5">{po.vendor_name}</p>
+                            <p className="text-xs text-gray-500">{poIn?.customer_name || '—'} · {poIn?.po_in_number || '—'}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-sm font-bold text-gray-900">{formatCurrency(po.total_nilai)}</p>
+                            <p className="text-[11px] text-gray-400">{formatDate(po.created_date)}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-gray-500">
+                          <span>Dibuat: {getCreatorName(po.created_by)}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 pt-1">
+                          <button onClick={() => openDoc('po', po.id)} className="py-2 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg flex items-center justify-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
+                          <button onClick={() => handleApprove('po', po)} disabled={savePO.isPending} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1 disabled:opacity-50"><Check className="w-3.5 h-3.5" /> Setuju</button>
+                          <button onClick={() => setRejectModal({ isOpen: true, type: 'po', id: po.id, docNumber: po.po_number })} className="py-2 text-xs font-medium bg-red-50 text-red-600 rounded-lg flex items-center justify-center gap-1"><X className="w-3.5 h-3.5" /> Tolak</button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <table className="hidden md:table w-full text-left border-collapse">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
                   <th className="px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Customer</th>
@@ -389,11 +427,46 @@ export default function Verifikasi() {
                 )}
               </tbody>
             </table>
+            </>
           )}
 
           {/* ─── Invoice Tab ─── */}
           {activeTab === 'invoice' && (
-            <table className="w-full text-left border-collapse">
+            <>
+              <div className="md:hidden divide-y divide-gray-100">
+                {pendingInvoices.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-gray-400">
+                    <Check className="w-8 h-8 mx-auto mb-2 text-gray-300" />
+                    <p className="text-sm">Tidak ada Invoice yang menunggu verifikasi.</p>
+                  </div>
+                ) : (
+                  pendingInvoices.map((inv) => {
+                    const poIn = poIns.find(p => p.id === inv.po_in_id);
+                    const custName = poIn?.customer_name || inv.customer_id;
+                    return (
+                      <div key={`m-inv-${inv.id}`} className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-bold text-violet-700">{inv.invoice_number}</p>
+                            <p className="text-sm font-semibold text-gray-900 mt-0.5">{custName}</p>
+                            <p className="text-xs text-gray-500">Dibuat: {getCreatorName(inv.created_by)}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-xs font-medium text-gray-700">{formatDate(inv.invoice_date)}</p>
+                            <p className="text-[11px] text-gray-400">{formatDate(inv.created_date)}</p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 pt-1">
+                          <button onClick={() => openDoc('invoices', inv.id)} className="py-2 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg flex items-center justify-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
+                          <button onClick={() => handleApprove('invoice', inv)} disabled={saveInvoice.isPending} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1 disabled:opacity-50"><Check className="w-3.5 h-3.5" /> Setuju</button>
+                          <button onClick={() => setRejectModal({ isOpen: true, type: 'invoice', id: inv.id, docNumber: inv.invoice_number })} className="py-2 text-xs font-medium bg-red-50 text-red-600 rounded-lg flex items-center justify-center gap-1"><X className="w-3.5 h-3.5" /> Tolak</button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <table className="hidden md:table w-full text-left border-collapse">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
                   <th className="px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">No. Invoice</th>
@@ -431,11 +504,54 @@ export default function Verifikasi() {
                 )}
               </tbody>
             </table>
+            </>
           )}
 
           {/* ─── Internal Letter Tab ─── */}
           {activeTab === 'il' && (
-            <table className="w-full text-left border-collapse">
+            <>
+              <div className="md:hidden divide-y divide-gray-100">
+                {pendingILs.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-gray-400">
+                    <Check className="w-8 h-8 mx-auto mb-2 text-gray-300" />
+                    <p className="text-sm">Tidak ada Internal Letter yang menunggu verifikasi.</p>
+                  </div>
+                ) : (
+                  pendingILs.map((letter) => {
+                    const vendor = vendors.find(v => v.id === letter.vendor_id);
+                    return (
+                      <div key={`m-il-${letter.id}`} className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-sm font-bold text-violet-700">{letter.internal_letter_number}</span>
+                              {letter.type && letter.type !== 'Full' && (
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-bold ${letter.type === 'DP' ? 'bg-orange-100 text-orange-700' : 'bg-blue-100 text-blue-700'}`}>{letter.type}</span>
+                              )}
+                            </div>
+                            <p className="text-sm font-semibold text-gray-900 mt-0.5">{letter.vendor_name}</p>
+                            <p className="text-xs text-gray-500">{letter.customer_name || '—'}{letter.perihal ? ` · ${letter.perihal}` : ''}</p>
+                            {vendor?.bank_name && (
+                              <p className="text-[11px] text-gray-400 mt-0.5">{vendor.bank_name} · {vendor.bank_account_number}</p>
+                            )}
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-sm font-bold text-gray-900">{formatCurrency(Number(letter.total_nilai))}</p>
+                            <p className="text-[11px] text-gray-400">{letter.tanggal ? formatDate(letter.tanggal) : '—'}</p>
+                          </div>
+                        </div>
+                        <div className="text-xs text-gray-500">Dibuat: {getCreatorName(letter.created_by)}</div>
+                        <div className="grid grid-cols-3 gap-2 pt-1">
+                          <button onClick={() => openDoc('internal-letters', letter.id)} className="py-2 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg flex items-center justify-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
+                          <button onClick={() => { setBuktiFile(null); setBuktiUrl(null); setIlVerifNote(''); setIlApproveModal({ isOpen: true, letter }); }} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1"><Check className="w-3.5 h-3.5" /> Setuju</button>
+                          <button onClick={() => { setIlRejectReason(''); setIlRejectModal({ isOpen: true, letter }); }} className="py-2 text-xs font-medium bg-red-50 text-red-600 rounded-lg flex items-center justify-center gap-1"><X className="w-3.5 h-3.5" /> Tolak</button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <table className="hidden md:table w-full text-left border-collapse">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
                   <th className="px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Customer</th>
@@ -502,6 +618,7 @@ export default function Verifikasi() {
                 )}
               </tbody>
             </table>
+            </>
           )}
         </div>
       </div>
@@ -556,19 +673,20 @@ export default function Verifikasi() {
               {/* Upload bukti */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">Bukti Transfer <span className="text-red-500">*</span></label>
-                <input ref={buktiInputRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={e => { if (e.target.files?.[0]) { setBuktiFile(e.target.files[0]); handleBuktiUpload(e.target.files[0]); }}} />
-                {!buktiFile ? (
-                  <button onClick={() => buktiInputRef.current?.click()} className="w-full border-2 border-dashed border-gray-200 rounded-xl py-4 text-sm text-gray-500 hover:border-emerald-400 hover:text-emerald-600 transition-colors flex flex-col items-center gap-1">
-                    <Upload className="w-5 h-5" />
-                    <span>Klik untuk unggah bukti transfer</span>
-                  </button>
-                ) : (
-                  <div className="flex items-center justify-between px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl">
-                    <span className="text-sm text-emerald-700 truncate">{isUploadingBukti ? 'Mengupload...' : (buktiUrl ? '✅ ' : '') + buktiFile.name}</span>
-                    {isUploadingBukti && <Loader2 className="w-4 h-4 animate-spin text-emerald-600 flex-shrink-0" />}
-                    {!isUploadingBukti && <button onClick={() => { setBuktiFile(null); setBuktiUrl(null); }} className="text-gray-400 hover:text-red-500 flex-shrink-0"><X className="w-4 h-4" /></button>}
-                  </div>
-                )}
+                <CameraUploadControls
+                  accept="image/*,application/pdf"
+                  fileName={buktiFile?.name || null}
+                  existingLabel={buktiUrl ? '✅ Bukti terupload' : undefined}
+                  isUploading={isUploadingBukti}
+                  onFileSelect={(file) => {
+                    setBuktiFile(file);
+                    void handleBuktiUpload(file);
+                  }}
+                  onClear={() => {
+                    setBuktiFile(null);
+                    setBuktiUrl(null);
+                  }}
+                />
               </div>
               {/* Optional note */}
               <div>

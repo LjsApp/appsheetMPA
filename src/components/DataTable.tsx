@@ -11,6 +11,7 @@ interface DataTableProps<T> {
   keyField?: string;
   emptyMessage?: string;
   onRowClick?: (row: T) => void;
+  renderMobileCard?: (row: T) => React.ReactNode;
 }
 
 export default function DataTable<T extends Record<string, unknown>>({
@@ -19,9 +20,34 @@ export default function DataTable<T extends Record<string, unknown>>({
   keyField = 'id',
   emptyMessage = 'No data found.',
   onRowClick,
+  renderMobileCard,
 }: DataTableProps<T>) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+    <>
+      {renderMobileCard && (
+        <div className="md:hidden space-y-3">
+          {data.length === 0 ? (
+            <div className="rounded-xl border border-gray-200 bg-white px-4 py-10 text-center text-xs text-gray-400">
+              {emptyMessage}
+            </div>
+          ) : (
+            data.map((row, rowIndex) => (
+              <div
+                key={row[keyField] != null && row[keyField] !== '' ? String(row[keyField]) : `m-row-${rowIndex}`}
+                onClick={() => onRowClick?.(row)}
+                className={cn(
+                  'rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm',
+                  onRowClick && 'cursor-pointer active:bg-gray-50'
+                )}
+              >
+                {renderMobileCard(row)}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      <div className={cn('overflow-x-auto rounded-xl border border-gray-200 bg-white', renderMobileCard && 'hidden md:block')}>
       <table className="min-w-full divide-y divide-gray-100 text-xs">
         <thead>
           <tr className="bg-gray-50">
@@ -64,6 +90,7 @@ export default function DataTable<T extends Record<string, unknown>>({
           )}
         </tbody>
       </table>
-    </div>
+      </div>
+    </>
   );
 }
