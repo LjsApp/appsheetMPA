@@ -227,7 +227,23 @@ const addRecord = (sheetName, record) => {
       headers = headers.concat(newCols);
       lastCol = headers.length;
     }
-    
+
+    // Idempotency: bila id sudah ada, jangan tambahkan baris baru.
+    // Mencegah dokumen ganda saat klien mengirim ulang karena respons hilang
+    // (mis. koneksi putus setelah server menyimpan, sebelum balasan diterima).
+    const idColIndex = headers.indexOf('id');
+    if (idColIndex !== -1 && record.id !== undefined && record.id !== null && record.id !== '') {
+      const lastRow = sheet.getLastRow();
+      if (lastRow > 1) {
+        const idValues = sheet.getRange(2, idColIndex + 1, lastRow - 1, 1).getValues();
+        for (let r = 0; r < idValues.length; r++) {
+          if (String(idValues[r][0]) === String(record.id)) {
+            return record;
+          }
+        }
+      }
+    }
+
     const newRow = headers.map(header => {
       let val = record[header] !== undefined ? record[header] : "";
       if ((header === 'dt_kc' || header === 'dt_vk' || header === 'phone') && val) val = "'" + val;

@@ -17,8 +17,10 @@ import {
   useNeracaItems, useSaveNeracaItem, useDeleteNeracaItem,
   useVendors,
   useVendorDiscounts, useSaveVendorDiscount, useDeleteVendorDiscount,
-  useNeracaQuotations, usePoIns, useInvoices
+  useNeracaQuotations, usePoIns, useInvoices,
+  useInquiries, useCustomers, useSaveCustomer
 } from '@/hooks/useData';
+import { toast } from '@/store/toastStore';
 
 // ==================== Constants ====================
 const VK_GROUPS = ['A', 'B', 'C', 'D', 'E'] as const;
@@ -83,6 +85,42 @@ export default function NeracaDetail() {
   // --- Neraca name ---
   const { data: neracas = [] } = useNeracas();
   const neraca = neracas.find(n => n.id === neracaId);
+
+  // --- Customer (untuk margin) ---
+  const { data: inquiries = [] } = useInquiries();
+  const { data: customers = [] } = useCustomers();
+  const saveCustomer = useSaveCustomer();
+  const neracaInquiry = inquiries.find(i => i.id === neraca?.inquiry_id);
+  const neracaCustomer = customers.find(c => c.id === neracaInquiry?.customer_id);
+  const customerMargin = Number(neracaCustomer?.margin) || 0;
+
+  // --- Margin modal ---
+  const [isMarginModalOpen, setIsMarginModalOpen] = useState(false);
+  const [marginForm, setMarginForm] = useState<number | ''>('');
+
+  const openMarginModal = () => {
+    setMarginForm(neracaCustomer?.margin ?? '');
+    setIsMarginModalOpen(true);
+  };
+
+  const handleSaveMargin = async () => {
+    if (!neracaCustomer) {
+      toast.error('Customer tidak ditemukan untuk neraca ini.');
+      return;
+    }
+    const num = Number(marginForm) || 0;
+    try {
+      await saveCustomer.mutateAsync({
+        ...neracaCustomer,
+        margin: num,
+        updated_date: new Date().toISOString().split('T')[0],
+      });
+      setIsMarginModalOpen(false);
+      toast.success('Margin customer berhasil disimpan.');
+    } catch {
+      toast.error('Gagal menyimpan margin customer.');
+    }
+  };
 
   // --- Detail (ongkir settings) ---
   const { data: detailData, isLoading: isLoadingDetail } = useNeracaDetail(neracaId!);
@@ -270,11 +308,16 @@ export default function NeracaDetail() {
     const ppnPct = Number(detail.ppn);
     const jualAfterDisc = jualTotal * (1 - discPct / 100);
     const ppn = jualAfterDisc * (ppnPct / 100);
-    const grandTotal = jualAfterDisc + ppn;
+    const beforeMargin = jualAfterDisc + ppn;
+    const marginAmount = beforeMargin * (customerMargin / 100);
+    const grandTotal = beforeMargin + marginAmount;
     const marginTotal = jualTotal - modalTotal;
     const marginPct = modalTotal > 0 ? (marginTotal / modalTotal) * 100 : 0;
-    return { modalTotal, jualTotal, totalAfterDisc: jualAfterDisc, ppn, grandTotal, marginTotal, marginPct, totalBerat };
-  }, [calculatedItems, detail]);
+    return { modalTotal, jualTotal, totalAfterDisc: jualAfterDisc, ppn, marginAmount, grandTotal, marginTotal, marginPct, totalBerat };
+  }, [calculatedItems, detail, customerMargin]);
+
+  const totalOngkirVK = VK_GROUPS.reduce((s, g) => s + (Number(detail[`ongkir_${g.toLowerCase()}` as keyof NeracaDetailType]) || 0), 0);
+  const totalOngkirKC = KC_GROUPS.reduce((s, g) => s + (Number(detail[`ongkir_${g.toLowerCase()}` as keyof NeracaDetailType]) || 0), 0);
 
   const isLoading = isLoadingDetail || isLoadingItems;
 
@@ -287,6 +330,18 @@ export default function NeracaDetail() {
         </button>
         <div className="flex-1 min-w-0">
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900 break-words">{neraca?.name || 'Detail Neraca'}</h1>
+          <div className="flex flex-wrap items-center gap-1.5 mt-1 text-sm text-gray-600">
+            <span className="font-medium text-gray-800">{neracaCustomer?.company_name || neracaInquiry?.customer_name || '-'}</span>
+            <span className="text-gray-300">|</span>
+            <span>Margin {customerMargin}%</span>
+            <button
+              onClick={openMarginModal}
+              className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
+              title="Atur Margin Customer"
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+          </div>
           <p className="text-sm text-gray-500 mt-0.5">Kalkulasi harga dan evaluasi penawaran</p>
           {/* Neraca tabs */}
           {neraca && neracas.filter(n => n.inquiry_id === neraca.inquiry_id).length > 1 && (
@@ -332,6 +387,10 @@ export default function NeracaDetail() {
                     />
                   </div>
                 ))}
+                <div className="flex items-center justify-between px-4 py-2.5 gap-3 bg-gray-50">
+                  <span className="text-sm font-semibold text-gray-700 w-16 whitespace-nowrap">Total</span>
+                  <span className="flex-1 min-w-0 text-right text-sm font-semibold text-blue-700">Rp {fmt(totalOngkirVK)}</span>
+                </div>
               </div>
             </div>
 
@@ -352,6 +411,10 @@ export default function NeracaDetail() {
                     />
                   </div>
                 ))}
+                <div className="flex items-center justify-between px-4 py-2.5 gap-3 bg-gray-50">
+                  <span className="text-sm font-semibold text-gray-700 w-16 whitespace-nowrap">Total</span>
+                  <span className="flex-1 min-w-0 text-right text-sm font-semibold text-emerald-700">Rp {fmt(totalOngkirKC)}</span>
+                </div>
               </div>
             </div>
 
@@ -526,6 +589,10 @@ export default function NeracaDetail() {
                   <div className="flex justify-between">
                     <span className="text-gray-600">PPN</span>
                     <span className="text-gray-900">Rp {fmt(resume.ppn)}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-gray-600">Margin Customer ({customerMargin}%)</span>
+                    <span className="text-gray-900">Rp {fmt(resume.marginAmount)}</span>
                   </div>
                   <div className="border-t border-gray-200 pt-2 flex justify-between text-base font-bold">
                     <span>Grand Total</span>
@@ -938,6 +1005,28 @@ export default function NeracaDetail() {
             </div>
           );
         })()}
+      </Modal>
+
+      {/* Modal Form - Pengaturan Margin Customer */}
+      <Modal size="sm" isOpen={isMarginModalOpen} onClose={() => setIsMarginModalOpen(false)} title="Atur Margin Customer">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600">
+            {neracaCustomer?.company_name || neracaInquiry?.customer_name || '-'}
+          </p>
+          <FormField label="Margin (%)">
+            <ThousandInput
+              isFloat
+              value={marginForm}
+              onChange={val => setMarginForm(val)}
+              placeholder="Cth: 10"
+              className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100"
+            />
+          </FormField>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" type="button" onClick={() => setIsMarginModalOpen(false)}>Batal</Button>
+            <Button type="button" onClick={handleSaveMargin} loading={saveCustomer.isPending}>Simpan</Button>
+          </div>
+        </div>
       </Modal>
 
       <DeleteConfirmModal

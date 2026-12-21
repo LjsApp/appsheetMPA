@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PageHeader, Button } from '@/components/ui';
-import { useUsers, useSaveUser, useRoles } from '@/hooks/useData';
-import { Loader2, Plus, Pencil, UserCircle, X } from 'lucide-react';
+import { useUsers, useSaveUser, useRoles, useRevokeUserSessions } from '@/hooks/useData';
+import { Loader2, Plus, Pencil, UserCircle, X, ShieldOff } from 'lucide-react';
 import type { AppUser, Role } from '@/types';
 import {
   formatIndonesianPhone,
@@ -21,6 +21,7 @@ export default function Users() {
   const { data: users = [], isLoading } = useUsers();
   const { data: roles = [] } = useRoles();
   const saveUser = useSaveUser();
+  const revokeSessions = useRevokeUserSessions();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<Partial<AppUser> | null>(null);
@@ -113,6 +114,16 @@ export default function Users() {
     }
   };
 
+  const handleRevokeSessions = async (user: AppUser) => {
+    if (!confirm(`Keluarkan "${user.name}" dari semua perangkat? Pengguna harus login ulang.`)) return;
+    try {
+      await revokeSessions.mutateAsync(user.id);
+      toast.success('Semua sesi pengguna telah dicabut. Pengguna harus login ulang.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal mencabut sesi pengguna.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -185,6 +196,14 @@ export default function Users() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => handleRevokeSessions(user)}
+                          disabled={revokeSessions.isPending}
+                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded disabled:opacity-50"
+                          title="Keluarkan dari semua perangkat"
+                        >
+                          <ShieldOff className="w-4 h-4" />
+                        </button>
                         <button onClick={() => openEdit(user)} className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded" title="Edit Pegawai">
                           <Pencil className="w-4 h-4" />
                         </button>

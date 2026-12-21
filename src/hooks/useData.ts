@@ -826,6 +826,28 @@ export function useDeleteUser() {
   });
 }
 
+// Keluarkan sesi perangkat lain milik user saat ini (perangkat ini tetap login).
+export function useLogoutAllDevices() {
+  const queryClient = useQueryClient();
+  return useMutation<{ success: boolean; token: string }, Error, void>({
+    mutationFn: () => fetchApi('logoutAllDevices', 'POST', {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+    },
+  });
+}
+
+// Cabut semua sesi user lain (khusus admin) sehingga mereka harus login ulang.
+export function useRevokeUserSessions() {
+  const queryClient = useQueryClient();
+  return useMutation<{ success: boolean }, Error, string>({
+    mutationFn: (userId: string) => fetchApi('revokeUserSessions', 'POST', { user_id: userId }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+    },
+  });
+}
+
 // ==================== Roles ====================
 
 export function useRoles() {

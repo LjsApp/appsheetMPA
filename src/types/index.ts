@@ -8,6 +8,7 @@ export interface Customer {
   warehouse_address: string;
   email: string;
   npwp: string;
+  margin?: number;            // Margin customer (%) untuk resume neraca
   status: 'Active' | 'Inactive';
   created_date: string;
   updated_date: string;

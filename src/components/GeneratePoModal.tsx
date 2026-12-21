@@ -35,6 +35,25 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
 
   const user = useAuthStore(state => state.user);
 
+  // ID dokumen di-generate sekali per quotation lalu dipakai ulang saat retry,
+  // sehingga kirim ulang setelah koneksi putus tidak membuat PO ganda.
+  // Memo di-reset saat quotation berubah (lihat dependency) supaya PO baru dapat ID baru.
+  const docIds = useMemo(() => {
+    const poByVendor = new Map<string, string>();
+    return {
+      quotationId: quotation?.id ?? null,
+      poInId: generateId('POIN'),
+      poIdFor: (vendorId: string): string => {
+        let id = poByVendor.get(vendorId);
+        if (!id) {
+          id = generateId('PO');
+          poByVendor.set(vendorId, id);
+        }
+        return id;
+      },
+    };
+  }, [quotation?.id]);
+
   const [isGenerating, setIsGenerating] = useState(false);
 
   // PO In form fields
@@ -82,7 +101,7 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
     try {
       if (!skipPoInForm) {
         // 1. Upload PO In documents
-        const poInId = generateId('POIN');
+        const poInId = docIds.poInId;
         const uploadedDocs: { name: string; url: string }[] = [];
         for (const file of poInFiles) {
           const base64 = await new Promise<string>((resolve) => {
@@ -158,7 +177,7 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
           else if (vd.dp_nominal && vd.dp_nominal > 0) dpVal = vd.dp_nominal;
         }
 
-        const basePoId = generateId('PO');
+        const basePoId = docIds.poIdFor(vendor.id);
         const initVerif = buildInitialVerificationState('po_out', user, docSettings, users);
         
         if (dpVal > 0) {

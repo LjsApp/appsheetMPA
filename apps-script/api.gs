@@ -51,14 +51,21 @@ function getPasswordMarker_(user) {
   return authB64UrlBytes_(bytes).substring(0, 22);
 }
 
+// Versi sesi user: dinaikkan (increment) untuk memaksa logout semua perangkat.
+function getSessionVersion_(user) {
+  var v = user ? Number(user.session_version) : 0;
+  return isNaN(v) ? 0 : v;
+}
+
 // Token format: base64url(payload).base64url(HMAC-SHA256(payload))
-// payload: { uid, exp, pwd }  (pwd = penanda password untuk revokasi otomatis)
-function createAuthToken_(userId, pwdMarker) {
+// payload: { uid, exp, pwd, sv }  (pwd = penanda password, sv = versi sesi)
+function createAuthToken_(userId, pwdMarker, sessionVersion) {
   var secret = getAuthSecret_();
   var payload = authB64UrlString_(JSON.stringify({
     uid: userId,
     exp: Math.floor(Date.now() / 1000) + AUTH_TOKEN_TTL_SECONDS_,
-    pwd: pwdMarker || ''
+    pwd: pwdMarker || '',
+    sv: Number(sessionVersion) || 0
   }));
   var sig = authB64UrlBytes_(Utilities.computeHmacSha256Signature(payload, secret));
   return payload + '.' + sig;
@@ -96,6 +103,10 @@ function requireAuth_(token) {
   // Revokasi: token tidak berlaku bila password user sudah berubah
   if ((payload.pwd || '') !== getPasswordMarker_(user)) {
     throw appError_('Sesi tidak valid atau sudah berakhir. Silakan login kembali.');
+  }
+  // Revokasi: token tidak berlaku bila versi sesi dinaikkan (logout paksa semua perangkat)
+  if ((Number(payload.sv) || 0) !== getSessionVersion_(user)) {
+    throw appError_('Sesi Anda telah diakhiri di perangkat lain. Silakan login kembali.');
   }
 
   var roles = getRecords('roles');
@@ -440,7 +451,7 @@ function routeRequest(action, method, body, params) {
         status: superAdminUser.status,
         is_super_admin: true
       };
-      return { user: safeUser, token: createAuthToken_(superAdminUser.id, getPasswordMarker_(superAdminUser)) };
+      return { user: safeUser, token: createAuthToken_(superAdminUser.id, getPasswordMarker_(superAdminUser), 0) };
     }
 
     case 'initDatabaseAndDrive': {
@@ -467,6 +478,7 @@ function routeRequest(action, method, body, params) {
       ensureSheetColumn_('roles', 'status', 'Active');
       ensureSheetColumn_('users', 'position', '');
       ensureSheetColumn_('users', 'phone', '');
+      ensureSheetColumn_('users', 'session_version', 0);
       ['po_out', 'internal_letters', 'invoices'].forEach(function(sName) {
         ensureSheetColumn_(sName, 'verifications', '[]');
       });
@@ -646,7 +658,7 @@ function routeRequest(action, method, body, params) {
         is_super_admin: isSuperAdmin
       };
       logAudit_('login_success', user.email, {}, user);
-      return { user: safeUser, token: createAuthToken_(user.id, getPasswordMarker_(user)) };
+      return { user: safeUser, token: createAuthToken_(user.id, getPasswordMarker_(user), getSessionVersion_(user)) };
     }
     case 'getAuditLogs':
       requireSuperAdmin_();
@@ -654,6 +666,7 @@ function routeRequest(action, method, body, params) {
     case 'getUsers':
       ensureSheetColumn_('users', 'position', '');
       ensureSheetColumn_('users', 'phone', '');
+      ensureSheetColumn_('users', 'session_version', 0);
       return getRecords('users').map(function(u) {
         // Jangan kirim password ke klien
         var safe = Object.assign({}, u);
@@ -706,6 +719,32 @@ function routeRequest(action, method, body, params) {
       var delUser = getRecords('users').find(function(u) { return u.id === body.id; });
       logAudit_('delete_user', delUser ? (delUser.email || delUser.id) : body.id, {});
       return deleteRecord('users', 'id', body.id);
+    }
+
+    // Revokasi sesi: keluarkan user ini dari SEMUA perangkat lain,
+    // lalu terbitkan token baru agar perangkat ini tetap login.
+    case 'logoutAllDevices': {
+      var curAuth = getCurrentAuth_();
+      var curUser = curAuth && curAuth.user;
+      if (!curUser) throw appError_('Sesi tidak valid. Silakan login kembali.');
+      var newVersion = getSessionVersion_(curUser) + 1;
+      var bumpedUser = Object.assign({}, curUser, { session_version: newVersion });
+      updateRecord('users', 'id', bumpedUser);
+      logAudit_('logout_all_devices', curUser.email || curUser.id, {}, curUser);
+      return { success: true, token: createAuthToken_(curUser.id, getPasswordMarker_(bumpedUser), newVersion) };
+    }
+
+    // Revokasi sesi user lain (oleh admin): token user tsb tidak berlaku di semua perangkat.
+    case 'revokeUserSessions': {
+      requirePermission_('/settings/users');
+      var targetUserId = body.user_id || body.id;
+      if (!targetUserId) throw appError_('user_id wajib diisi');
+      var targetUser = getRecords('users').find(function(u) { return u.id === targetUserId; });
+      if (!targetUser) throw appError_('User tidak ditemukan');
+      var targetVersion = getSessionVersion_(targetUser) + 1;
+      updateRecord('users', 'id', Object.assign({}, targetUser, { session_version: targetVersion }));
+      logAudit_('revoke_user_sessions', targetUser.email || targetUser.id, {}, targetUser);
+      return { success: true, session_version: targetVersion };
     }
 
     // Roles

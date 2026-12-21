@@ -1,0 +1,20 @@
+{
+  "name": "SAPP - Sistem Administrasi Pengadaan & Proyek",
+  "short_name": "SAPP",
+  "description": "Aplikasi administrasi pengadaan, PO, surat, dan invoice.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

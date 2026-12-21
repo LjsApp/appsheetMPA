@@ -1,9 +1,19 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { Upload, X, FileText } from 'lucide-react';
 import Modal from '@/components/Modal';
 import { Button } from '@/components/ui';
+import DraftIndicator from '@/components/DraftIndicator';
 import { useNeracaQuotations, useSavePoIn, useUploadFile, useInquiries, useNeracas, useSaveInquiry } from '@/hooks/useData';
+import { useFormDraft } from '@/hooks/useFormDraft';
 import { generateId } from '@/lib/utils';
+
+interface PoInDraft {
+  selectedQtId: string;
+  poInNumber: string;
+  judul: string;
+  tanggal: string;
+  tanggalBatas: string;
+}
 
 interface AddPoInModalProps {
   isOpen: boolean;
@@ -27,7 +37,36 @@ export default function AddPoInModal({ isOpen, onClose, onSuccess, usedQuotation
   const [tanggalBatas, setTanggalBatas] = useState('');
   const [poInFiles, setPoInFiles] = useState<File[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
-  
+
+  const { load: loadDraft, save: saveDraft, clear: clearDraft, savedAt, restored } = useFormDraft<PoInDraft>('po-in', { enabled: isOpen });
+
+  // ID dokumen di-generate sekali per sesi form (saat modal dibuka) lalu dipakai ulang
+  // saat retry, sehingga kirim ulang setelah koneksi putus tidak membuat dokumen ganda.
+  const [documentId, setDocumentId] = useState(() => generateId('POIN'));
+
+  // Saat modal dibuka: mulai sesi form baru (ID baru) dan pulihkan draft bila ada.
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  if (prevOpen !== isOpen) {
+    setPrevOpen(isOpen);
+    if (isOpen) {
+      setDocumentId(generateId('POIN'));
+      const d = loadDraft();
+      if (d) {
+        setSelectedQtId(d.selectedQtId ?? '');
+        setPoInNumber(d.poInNumber ?? '');
+        setJudul(d.judul ?? '');
+        if (d.tanggal) setTanggal(d.tanggal);
+        setTanggalBatas(d.tanggalBatas ?? '');
+      }
+    }
+  }
+
+  // Simpan draft otomatis setiap ada perubahan isian
+  useEffect(() => {
+    if (!isOpen) return;
+    saveDraft({ selectedQtId, poInNumber, judul, tanggal, tanggalBatas });
+  }, [isOpen, saveDraft, selectedQtId, poInNumber, judul, tanggal, tanggalBatas]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const selectedQt = useMemo(() => quotations.find(q => q.id === selectedQtId), [quotations, selectedQtId]);
@@ -56,7 +95,7 @@ export default function AddPoInModal({ isOpen, onClose, onSuccess, usedQuotation
     setIsGenerating(true);
     try {
       // 1. Upload PO In documents
-      const poInId = generateId('POIN');
+      const poInId = documentId;
       const uploadedDocs: { name: string; url: string }[] = [];
       let fileIdx = 1;
       const custName = selectedQt.customer_name || selectedQt.customer_id || '';
@@ -110,6 +149,7 @@ export default function AddPoInModal({ isOpen, onClose, onSuccess, usedQuotation
       }
 
       if (onSuccess) onSuccess();
+      clearDraft();
       handleClose();
     } catch (e: any) {
       alert('Gagal membuat PO In: ' + e.message);
@@ -130,6 +170,7 @@ export default function AddPoInModal({ isOpen, onClose, onSuccess, usedQuotation
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Tambah PO In" size="lg">
       <div className="space-y-4">
+        <DraftIndicator savedAt={savedAt} restored={restored} onClear={clearDraft} />
         {/* Pilih Quotation */}
         <div>
           <label className="block text-xs font-medium text-gray-700 mb-1">Pilih Quotation <span className="text-red-500">*</span></label>

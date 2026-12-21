@@ -1,8 +1,10 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Modal from "@/components/Modal";
 import { Button } from "@/components/ui";
 import SearchableSelect from "@/components/SearchableSelect";
 import CameraUploadControls from "@/components/CameraUploadControls";
+import DraftIndicator from "@/components/DraftIndicator";
+import { useFormDraft } from "@/hooks/useFormDraft";
 import {
   usePoIns,
   useInternalLetters,
@@ -46,6 +48,41 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
   const [selectedPoInId, setSelectedPoInId] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [buktiFiles, setBuktiFiles] = useState<Record<string, File | null>>({});
+
+  const { load: loadDraft, save: saveDraft, clear: clearDraft, savedAt, restored } = useFormDraft<{ selectedPoInId: string }>("internal-letter", { enabled: isOpen });
+
+  // Saat modal dibuka: pulihkan draft pilihan PO In bila ada.
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  if (prevOpen !== isOpen) {
+    setPrevOpen(isOpen);
+    if (isOpen) {
+      const d = loadDraft();
+      if (d?.selectedPoInId) setSelectedPoInId(d.selectedPoInId);
+    }
+  }
+
+  // Simpan draft otomatis
+  useEffect(() => {
+    if (!isOpen) return;
+    saveDraft({ selectedPoInId });
+  }, [isOpen, saveDraft, selectedPoInId]);
+
+  // ID dokumen stabil per PO In agar retry setelah koneksi putus tidak membuat dokumen ganda.
+  // Memo di-reset saat pilihan PO In berubah (lihat dependency) supaya dokumen baru dapat ID baru.
+  const ilIds = useMemo(() => {
+    const byVendor = new Map<string, string>();
+    return {
+      basedOnPoInId: selectedPoInId,
+      ilIdFor: (vendorId: string): string => {
+        let id = byVendor.get(vendorId);
+        if (!id) {
+          id = generateId("IL");
+          byVendor.set(vendorId, id);
+        }
+        return id;
+      },
+    };
+  }, [selectedPoInId]);
 
   const isCreatorIlVerifier = isUserVerifierFor(user?.id, "internal_letter", docSettings);
 
@@ -156,7 +193,7 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
           else if (vd.dp_nominal && vd.dp_nominal > 0) dpVal = vd.dp_nominal;
         }
 
-        const baseIlId = generateId('IL');
+        const baseIlId = ilIds.ilIdFor(vendor.id);
 
         if (dpVal > 0) {
           const ilDpId = baseIlId + "-DP";
@@ -359,6 +396,7 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
       }
 
       onSuccess();
+      clearDraft();
       handleClose();
     } catch (e) {
       console.error(e);
@@ -377,6 +415,7 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Tambah Internal Letter" size="md">
       <div className="space-y-4">
+        <DraftIndicator savedAt={savedAt} restored={restored} onClear={clearDraft} />
         <div>
           <label className="block text-xs font-medium text-gray-700 mb-1">
             Pilih PO In <span className="text-red-500">*</span>

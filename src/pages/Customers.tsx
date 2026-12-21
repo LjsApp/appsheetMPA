@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Plus, Edit2, Trash2, Loader2, Building2, Users } from 'lucide-react';
+import { Plus, Edit2, Trash2, Loader2, Building2, Users, Percent, Save } from 'lucide-react';
 import { PageHeader, Button, Input, FormField } from '@/components/ui';
 import DataTable from '@/components/DataTable';
 import Modal from '@/components/Modal';
@@ -13,10 +13,14 @@ import { toast } from '@/store/toastStore';
 import { generateId } from '@/lib/utils';
 
 export default function Customers() {
-  const [activeTab, setActiveTab] = useState<'customers' | 'pics'>('customers');
+  const [activeTab, setActiveTab] = useState<'customers' | 'pics' | 'margin'>('customers');
   const [search, setSearch] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
+
+  // Margin settings (Pengaturan Margin) state
+  const [marginEdits, setMarginEdits] = useState<Record<string, string>>({});
+  const [isSavingMargins, setIsSavingMargins] = useState(false);
   
   // Customer state
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
@@ -231,6 +235,40 @@ export default function Customers() {
     savePic.mutate({ ...pic, status: newStatus } as PIC);
   };
 
+  // --- Margin settings actions ---
+  const marginChangedCustomers = useMemo(() => customers.filter(c => {
+    if (marginEdits[c.id] === undefined) return false;
+    const current = c.margin !== undefined && c.margin !== null ? String(c.margin) : '';
+    return String(marginEdits[c.id]).trim() !== current;
+  }), [customers, marginEdits]);
+
+  const hasMarginChanges = marginChangedCustomers.length > 0;
+
+  const handleSaveMargins = async () => {
+    if (!hasMarginChanges) {
+      toast.error('Tidak ada perubahan margin untuk disimpan.');
+      return;
+    }
+    setIsSavingMargins(true);
+    try {
+      for (const c of marginChangedCustomers) {
+        const raw = String(marginEdits[c.id] ?? '').trim();
+        const num = raw === '' ? 0 : Number(raw);
+        await saveCustomer.mutateAsync({
+          ...c,
+          margin: Number.isNaN(num) ? 0 : num,
+          updated_date: new Date().toISOString().split('T')[0],
+        });
+      }
+      setMarginEdits({});
+      toast.success('Margin customer berhasil disimpan.');
+    } catch {
+      toast.error('Gagal menyimpan margin customer.');
+    } finally {
+      setIsSavingMargins(false);
+    }
+  };
+
   const customerColumns = [
     { key: 'code', label: 'Kode', width: 'w-24' },
     { key: 'company_name', label: 'Perusahaan' },
@@ -329,9 +367,11 @@ export default function Customers() {
         title="Customers & PICs"
         subtitle={`${customers.length} customer, ${pics.length} PIC terdaftar`}
         action={
-          <Button onClick={activeTab === 'customers' ? openCreateCustomer : openCreatePic}>
-            <Plus className="w-4 h-4" /> Tambah {activeTab === 'customers' ? 'Customer' : 'PIC'}
-          </Button>
+          activeTab === 'margin' ? undefined : (
+            <Button onClick={activeTab === 'customers' ? openCreateCustomer : openCreatePic}>
+              <Plus className="w-4 h-4" /> Tambah {activeTab === 'customers' ? 'Customer' : 'PIC'}
+            </Button>
+          )
         }
       />
 
@@ -354,17 +394,27 @@ export default function Customers() {
           >
             <Users className="w-4 h-4" /> PICs
           </button>
+          <button
+            onClick={() => { setActiveTab('margin'); setCurrentPage(1); }}
+            className={`flex items-center gap-2 px-4 py-1.5 text-sm font-medium rounded-md whitespace-nowrap transition-colors ${
+              activeTab === 'margin' ? 'bg-blue-50 text-blue-700' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'
+            }`}
+          >
+            <Percent className="w-4 h-4" /> Pengaturan Margin
+          </button>
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden flex flex-col">
-          <TableToolbar
-            search={search}
-            onSearchChange={v => { setSearch(v); setCurrentPage(1); }}
-            rowsPerPage={rowsPerPage}
-            onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
-            totalRows={activeTab === 'customers' ? filteredCustomers.length : filteredPics.length}
-            searchPlaceholder={`Cari ${activeTab === 'customers' ? 'customer' : 'PIC'}...`}
-          />
+          {activeTab !== 'margin' && (
+            <TableToolbar
+              search={search}
+              onSearchChange={v => { setSearch(v); setCurrentPage(1); }}
+              rowsPerPage={rowsPerPage}
+              onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
+              totalRows={activeTab === 'customers' ? filteredCustomers.length : filteredPics.length}
+              searchPlaceholder={`Cari ${activeTab === 'customers' ? 'customer' : 'PIC'}...`}
+            />
+          )}
 
           {/* Data Table */}
           {activeTab === 'customers' ? (
@@ -377,7 +427,7 @@ export default function Customers() {
                 <DataTable columns={customerColumns as any} data={paginatedCustomers as any} emptyMessage="Tidak ada customer ditemukan." />
               </>
             )
-          ) : (
+          ) : activeTab === 'pics' ? (
             isLoadingPics ? (
               <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
             ) : isErrorPics ? (
@@ -387,9 +437,64 @@ export default function Customers() {
                 <DataTable columns={picColumns as any} data={paginatedPics as any} emptyMessage="Tidak ada PIC ditemukan." />
               </>
             )
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-gray-100">
+                <p className="text-sm text-gray-500">Atur margin (%) tiap customer. Nilai ini dipakai pada resume Detail Neraca.</p>
+                <Button size="sm" onClick={handleSaveMargins} loading={isSavingMargins} disabled={!hasMarginChanges}>
+                  <Save className="w-3.5 h-3.5" /> Simpan Margin
+                </Button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-100 text-sm">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-4 py-2.5 text-left text-xs font-medium text-gray-500">Customer</th>
+                      <th className="px-4 py-2.5 text-right text-xs font-medium text-gray-500 w-48">Margin (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white divide-y divide-gray-100">
+                    {isLoadingCustomers ? (
+                      <tr><td colSpan={2} className="px-4 py-10 text-center"><Loader2 className="w-6 h-6 animate-spin text-gray-400 inline" /></td></tr>
+                    ) : isErrorCustomers ? (
+                      <tr><td colSpan={2} className="px-4 py-10 text-center text-red-500">Gagal memuat data customer.</td></tr>
+                    ) : customers.length === 0 ? (
+                      <tr><td colSpan={2} className="px-4 py-10 text-center text-gray-500">Belum ada customer.</td></tr>
+                    ) : (
+                      customers.map(c => {
+                        const val = marginEdits[c.id] !== undefined
+                          ? marginEdits[c.id]
+                          : (c.margin !== undefined && c.margin !== null ? String(c.margin) : '');
+                        return (
+                          <tr key={c.id} className="hover:bg-gray-50">
+                            <td className="px-4 py-2.5 text-gray-800">
+                              <div className="font-medium">{c.company_name}</div>
+                              <div className="text-xs text-gray-400">{c.code}</div>
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                value={val}
+                                onChange={e => {
+                                  const raw = e.target.value.replace(/[^0-9.]/g, '');
+                                  setMarginEdits(prev => ({ ...prev, [c.id]: raw }));
+                                }}
+                                placeholder="0"
+                                className="w-28 text-right px-2 py-1 rounded border border-gray-200 text-sm focus:outline-none focus:ring-1 focus:ring-blue-400"
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
-          
-          {totalPages > 1 && (
+
+          {activeTab !== 'margin' && totalPages > 1 && (
             <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-gray-100 text-sm bg-white">
               <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="px-3 py-1 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40">←</button>
               <span className="text-gray-500">Hal {currentPage} / {totalPages}</span>

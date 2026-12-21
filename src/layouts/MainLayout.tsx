@@ -27,12 +27,14 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { cn } from '@/lib/utils';
-import { useRoles, useUsers, useNotifications, useDocumentSettings, fetchApi } from '@/hooks/useData';
+import { useRoles, useUsers, useNotifications, useDocumentSettings, fetchApi, useLogoutAllDevices } from '@/hooks/useData';
 import { isUserAnyVerifier } from '@/lib/documentSettings';
 import { unregisterAndroidPushToken } from '@/lib/mobile';
 import { toast } from '@/store/toastStore';
 import NotificationBell from '@/components/NotificationBell';
 import Toaster from '@/components/Toaster';
+import ConnectionBanner from '@/components/ConnectionBanner';
+import { useIdleLogout } from '@/hooks/useIdleLogout';
 
 // ─── Menu Structure ───────────────────────────────────────────────────────────
 type SubItem = { label: string; icon: React.ElementType; path: string };
@@ -90,7 +92,11 @@ export default function MainLayout() {
   const { data: users = [] } = useUsers();
   const { data: notifications = [] } = useNotifications();
   const { settings: docSettings, isLoading: loadingDocSettings } = useDocumentSettings();
+  const logoutAllDevices = useLogoutAllDevices();
   const [initLoading, setInitLoading] = useState(false);
+
+  // Tutup sesi otomatis bila tidak ada aktivitas (keamanan perangkat bersama).
+  useIdleLogout();
 
   const isSuperAdmin = useMemo(() => {
     if (!user) return false;
@@ -163,6 +169,20 @@ export default function MainLayout() {
     void unregisterAndroidPushToken();
     logout();
     navigate('/login', { replace: true });
+  };
+
+  const handleLogoutAllDevices = async () => {
+    if (!confirm('Keluar dari semua perangkat lain? Perangkat lain yang masih login akan dipaksa keluar. Perangkat ini tetap login.')) return;
+    try {
+      const res = await logoutAllDevices.mutateAsync();
+      if (res?.token && user) {
+        // Simpan token baru agar perangkat ini tetap terautentikasi.
+        useAuthStore.getState().login(user, res.token);
+      }
+      toast.success('Semua perangkat lain telah dikeluarkan.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal mengakhiri sesi perangkat lain.');
+    }
   };
 
   // Enforce path access
@@ -542,6 +562,14 @@ export default function MainLayout() {
             <span className="text-sm font-medium text-gray-800 hidden sm:inline max-w-[140px] truncate">{user?.name || 'User'}</span>
             <NotificationBell />
             <button
+              onClick={handleLogoutAllDevices}
+              disabled={logoutAllDevices.isPending}
+              className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors disabled:opacity-50"
+              title="Keluar dari semua perangkat lain"
+            >
+              <Shield className="w-4 h-4" />
+            </button>
+            <button
               onClick={handleLogout}
               className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors sm:ml-1"
               title="Logout"
@@ -550,6 +578,8 @@ export default function MainLayout() {
             </button>
           </div>
         </header>
+
+        <ConnectionBanner />
 
         {/* Page Content */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 pb-24 md:pb-6 print:p-0 bg-gray-50/50 print:bg-white">
