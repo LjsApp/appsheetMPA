@@ -27,6 +27,7 @@ import InternalLetterDetail from './pages/InternalLetterDetail';
 import CompanySettings from './pages/CompanySettings';
 import Users from './pages/Users';
 import Roles from './pages/Roles';
+import DocumentSettings from './pages/DocumentSettings';
 import Verifikasi from './pages/Verifikasi';
 import BelanjaDapur from './pages/BelanjaDapur';
 import BelanjaProyek from './pages/BelanjaProyek';
@@ -73,6 +74,7 @@ function App() {
           <Route path="settings/company" element={<CompanySettings />} />
           <Route path="settings/users" element={<Users />} />
           <Route path="settings/roles" element={<Roles />} />
+          <Route path="settings/documents" element={<DocumentSettings />} />
           <Route path="*" element={<Placeholder title="Coming Soon" />} />
         </Route>
       </Route>

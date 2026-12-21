@@ -4,9 +4,11 @@ import Modal from '@/components/Modal';
 import { Button } from '@/components/ui';
 import {
   useNeracaItems, useVendorDiscounts, useGetNextPoNumber,
-  useSavePurchaseOrder, useSavePoIn, useUploadFile, useVendors
+  useSavePurchaseOrder, useSavePoIn, useUploadFile, useVendors,
+  useDocumentSettings, useUsers, useSaveNotification
 } from '@/hooks/useData';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
+import { buildInitialVerificationState } from '@/lib/documentSettings';
 import { useAuthStore } from '@/store/authStore';
 import type { NeracaQuotation, PurchaseOrder } from '@/types';
 
@@ -25,7 +27,10 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
   const savePurchaseOrder = useSavePurchaseOrder();
   const savePoIn = useSavePoIn();
   const uploadFile = useUploadFile();
+  const saveNotification = useSaveNotification();
   const { data: vendors = [] } = useVendors();
+  const { data: users = [] } = useUsers();
+  const { settings: docSettings } = useDocumentSettings();
 
   const user = useAuthStore(state => state.user);
 
@@ -153,6 +158,7 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
         }
 
         const basePoId = `PO-${Date.now()}-${currentCounter}`;
+        const initVerif = buildInitialVerificationState('po_out', user, docSettings, users);
         
         if (dpVal > 0) {
           // Buat 2 PO: DP dan Sisa
@@ -172,7 +178,10 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
             dokumen: JSON.stringify(docs),
             status: 'Active',
             type: 'DP',
-            verification_status: 'Perlu Verifikasi',
+            verification_status: initVerif.verification_status,
+            verifications: initVerif.verifications,
+            verified_by: initVerif.verified_by,
+            verified_date: initVerif.verified_date,
             created_by: user?.name,
             created_date: new Date().toISOString(),
             updated_date: new Date().toISOString(),
@@ -192,11 +201,32 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
             status: 'Active',
             type: 'Sisa',
             dp_reference_id: poDpId,
-            verification_status: 'Perlu Verifikasi',
+            verification_status: initVerif.verification_status,
+            verifications: initVerif.verifications,
+            verified_by: initVerif.verified_by,
+            verified_date: initVerif.verified_date,
             created_by: user?.name,
             created_date: new Date().toISOString(),
             updated_date: new Date().toISOString(),
           });
+
+          if (initVerif.notifyUserIds.length > 0) {
+            try {
+              await saveNotification.mutateAsync({
+                id: `${Date.now()}-${currentCounter}`,
+                from_user_id: user?.id || 'system',
+                from_user_name: user?.name || 'System',
+                to_user_id: initVerif.notifyUserIds.join(','),
+                type: 'verification_request',
+                ref_type: 'po',
+                ref_id: poDpId,
+                ref_number: poNumber,
+                message: `${user?.name || 'Verifikator'} membuat PO Out ${poNumber} dan menunggu verifikasi lanjutan`,
+                is_read: false,
+                created_date: new Date().toISOString(),
+              });
+            } catch { /* ignore */ }
+          }
         } else {
           // Buat 1 PO Full
           const poData: Partial<PurchaseOrder> = {
@@ -211,12 +241,32 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
             dokumen: JSON.stringify(docs),
             status: 'Active',
             type: 'Full',
-            verification_status: 'Perlu Verifikasi',
+            verification_status: initVerif.verification_status,
+            verifications: initVerif.verifications,
+            verified_by: initVerif.verified_by,
+            verified_date: initVerif.verified_date,
             created_by: user?.name,
             created_date: new Date().toISOString(),
             updated_date: new Date().toISOString(),
           };
           await savePurchaseOrder.mutateAsync(poData);
+          if (initVerif.notifyUserIds.length > 0) {
+            try {
+              await saveNotification.mutateAsync({
+                id: `${Date.now()}-${currentCounter}`,
+                from_user_id: user?.id || 'system',
+                from_user_name: user?.name || 'System',
+                to_user_id: initVerif.notifyUserIds.join(','),
+                type: 'verification_request',
+                ref_type: 'po',
+                ref_id: basePoId,
+                ref_number: poNumber,
+                message: `${user?.name || 'Verifikator'} membuat PO Out ${poNumber} dan menunggu verifikasi lanjutan`,
+                is_read: false,
+                created_date: new Date().toISOString(),
+              });
+            } catch { /* ignore */ }
+          }
           // Generate PDF in background
           const vCode = vendors.find(v2 => v2.id === vendor.id)?.code || '';
           const pdfFilename = `PT MPA_${poNumber}_${vCode}.pdf`;

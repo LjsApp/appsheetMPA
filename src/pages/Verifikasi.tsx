@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { usePurchaseOrders, useInvoices, useInternalLetters, useSavePurchaseOrder, useSaveInvoice, useSaveInternalLetter, useSaveNotification, usePoIns, useUsers, useVendors, useUploadFile, useNotifications } from '@/hooks/useData';
+import { usePurchaseOrders, useInvoices, useInternalLetters, useSavePurchaseOrder, useSaveInvoice, useSaveInternalLetter, useSaveNotification, usePoIns, useUsers, useVendors, useUploadFile, useNotifications, useDocumentSettings } from '@/hooks/useData';
 import { useAuthStore } from '@/store/authStore';
 import { PageHeader } from '@/components/ui';
 import CameraUploadControls from '@/components/CameraUploadControls';
+import { VerificationVerifierList } from '@/components/VerificationStatusPanel';
 import { prepareUploadPayload } from '@/lib/mobile';
+import { applyVerifierApproval, applyVerifierRejection, getDocVerificationSummary, isUserVerifierFor } from '@/lib/documentSettings';
 import { Loader2, Check, X, FileText, ShoppingCart, Receipt, Mail, Banknote } from 'lucide-react';
 import { formatDate, formatCurrency } from '@/lib/utils';
 import type { PurchaseOrder, Invoice, InternalLetter } from '@/types';
@@ -26,9 +28,25 @@ export default function Verifikasi() {
   const { data: users = [] } = useUsers();
   const { data: vendors = [] } = useVendors();
   const { data: notifications = [] } = useNotifications();
+  const { settings: docSettings } = useDocumentSettings();
+
+  const canVerifyPO = isUserVerifierFor(user?.id, 'po_out', docSettings);
+  const canVerifyInvoice = isUserVerifierFor(user?.id, 'invoice', docSettings);
+  const canVerifyIL = isUserVerifierFor(user?.id, 'internal_letter', docSettings);
 
   const initialTab = (searchParams.get('tab') as 'po' | 'invoice' | 'il') || 'po';
   const [activeTab, setActiveTab] = useState<'po' | 'invoice' | 'il'>(initialTab);
+
+  useEffect(() => {
+    const allowed: ('po' | 'invoice' | 'il')[] = [];
+    if (canVerifyPO) allowed.push('po');
+    if (canVerifyInvoice) allowed.push('invoice');
+    if (canVerifyIL) allowed.push('il');
+    if (allowed.length > 0 && !allowed.includes(activeTab)) {
+      setActiveTab(allowed[0]);
+    }
+  }, [canVerifyPO, canVerifyInvoice, canVerifyIL, activeTab]);
+
   const [rejectModal, setRejectModal] = useState<{ isOpen: boolean, type: 'po' | 'invoice', id: string, docNumber: string }>({ isOpen: false, type: 'po', id: '', docNumber: '' });
   const [rejectReason, setRejectReason] = useState('');
 
@@ -42,10 +60,22 @@ export default function Verifikasi() {
   const [isUploadingBukti, setIsUploadingBukti] = useState(false);
   const [isProcessingIL, setIsProcessingIL] = useState(false);
 
-  // Pending items
-  const pendingPOs = purchaseOrders.filter(p => p.verification_status === 'Menunggu Verifikasi').sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime());
-  const pendingInvoices = invoices.filter(i => i.verification_status === 'Menunggu Verifikasi').sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime());
-  const pendingILs = letters.filter(l => l.verification_status === 'Menunggu Verifikasi').sort((a, b) => new Date(b.created_date || '').getTime() - new Date(a.created_date || '').getTime());
+  // Pending items that require THIS user's verification
+  const pendingPOs = canVerifyPO
+    ? purchaseOrders
+        .filter(p => getDocVerificationSummary(p, 'po_out', docSettings, users).canUserVerifyNow(user?.id))
+        .sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime())
+    : [];
+  const pendingInvoices = canVerifyInvoice
+    ? invoices
+        .filter(i => getDocVerificationSummary(i, 'invoice', docSettings, users).canUserVerifyNow(user?.id))
+        .sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime())
+    : [];
+  const pendingILs = canVerifyIL
+    ? letters
+        .filter(l => getDocVerificationSummary(l, 'internal_letter', docSettings, users).canUserVerifyNow(user?.id))
+        .sort((a, b) => new Date(b.created_date || '').getTime() - new Date(a.created_date || '').getTime())
+    : [];
 
   const groupedPOs = React.useMemo(() => {
     const groups = new Map<string, PurchaseOrder[]>();
@@ -71,20 +101,24 @@ export default function Verifikasi() {
     
     try {
       const docNum = type === 'po' ? (item as PurchaseOrder).po_number : (item as Invoice).invoice_number;
+      const docType = type === 'po' ? 'po_out' : 'invoice';
+      const approval = applyVerifierApproval(item, docType, user, docSettings, users);
       
       if (type === 'po') {
         await savePO.mutateAsync({
           ...item,
-          verification_status: 'Terverifikasi',
-          verified_by: user?.name,
-          verified_date: new Date().toISOString()
+          verification_status: approval.verification_status,
+          verifications: approval.verifications,
+          verified_by: approval.verified_by,
+          verified_date: approval.verified_date
         });
       } else {
         await saveInvoice.mutateAsync({
           ...item,
-          verification_status: 'Terverifikasi',
-          verified_by: user?.name,
-          verified_date: new Date().toISOString()
+          verification_status: approval.verification_status,
+          verifications: approval.verifications,
+          verified_by: approval.verified_by,
+          verified_date: approval.verified_date
         });
       }
 
@@ -108,7 +142,9 @@ export default function Verifikasi() {
         ref_type: type,
         ref_id: item.id,
         ref_number: docNum,
-        message: `✅ ${type === 'po' ? 'PO' : 'Invoice'} ${docNum} telah disetujui oleh ${user?.name || 'Pimpinan'}.`,
+        message: approval.isFullyVerified
+          ? `✅ ${type === 'po' ? 'PO' : 'Invoice'} ${docNum} telah terverifikasi penuh (${approval.verified_by}).`
+          : `✅ ${type === 'po' ? 'PO' : 'Invoice'} ${docNum} diverifikasi oleh ${user?.name || 'Verifikator'} (menunggu verifikator lain).`,
         is_read: false,
         created_date: new Date().toISOString()
       });
@@ -142,8 +178,9 @@ export default function Verifikasi() {
             const creator = users.find(u => u.name === po.created_by || u.id === po.created_by);
             if (creator) targetUserId = creator.id;
           }
-          await savePO.mutateAsync({ ...po, verification_status: 'Ditolak', verification_note: rejectReason, verified_by: user?.name, verified_date: new Date().toISOString() });
-          await saveNotification.mutateAsync({ id: Date.now().toString(), from_user_id: user?.id || 'system', from_user_name: user?.name || 'System', to_user_id: targetUserId, type: 'verification_result', ref_type: 'po', ref_id: id, ref_number: docNum, message: `❌ PO ${docNum} ditolak oleh ${user?.name || 'Pimpinan'}. Catatan: ${rejectReason}`, is_read: false, created_date: new Date().toISOString() });
+          const rej = applyVerifierRejection(po, 'po_out', user, rejectReason, docSettings, users);
+          await savePO.mutateAsync({ ...po, ...rej });
+          await saveNotification.mutateAsync({ id: Date.now().toString(), from_user_id: user?.id || 'system', from_user_name: user?.name || 'System', to_user_id: targetUserId, type: 'verification_result', ref_type: 'po', ref_id: id, ref_number: docNum, message: `❌ PO ${docNum} ditolak oleh ${user?.name || 'Verifikator'}. Catatan: ${rejectReason}`, is_read: false, created_date: new Date().toISOString() });
         }
       } else {
         const inv = invoices.find(i => i.id === id);
@@ -152,8 +189,9 @@ export default function Verifikasi() {
             const creator = users.find(u => u.name === inv.created_by || u.id === inv.created_by);
             if (creator) targetUserId = creator.id;
           }
-          await saveInvoice.mutateAsync({ ...inv, verification_status: 'Ditolak', verification_note: rejectReason, verified_by: user?.name, verified_date: new Date().toISOString() });
-          await saveNotification.mutateAsync({ id: Date.now().toString(), from_user_id: user?.id || 'system', from_user_name: user?.name || 'System', to_user_id: targetUserId, type: 'verification_result', ref_type: 'invoice', ref_id: id, ref_number: docNum, message: `❌ Invoice ${docNum} ditolak oleh ${user?.name || 'Pimpinan'}. Catatan: ${rejectReason}`, is_read: false, created_date: new Date().toISOString() });
+          const rej = applyVerifierRejection(inv, 'invoice', user, rejectReason, docSettings, users);
+          await saveInvoice.mutateAsync({ ...inv, ...rej });
+          await saveNotification.mutateAsync({ id: Date.now().toString(), from_user_id: user?.id || 'system', from_user_name: user?.name || 'System', to_user_id: targetUserId, type: 'verification_result', ref_type: 'invoice', ref_id: id, ref_number: docNum, message: `❌ Invoice ${docNum} ditolak oleh ${user?.name || 'Verifikator'}. Catatan: ${rejectReason}`, is_read: false, created_date: new Date().toISOString() });
         }
       }
       
@@ -191,12 +229,14 @@ export default function Verifikasi() {
         if (creator) targetUserId = creator.id;
       }
 
+      const approval = applyVerifierApproval(letter, 'internal_letter', user, docSettings, users, ilVerifNote);
       const updatedLetter = {
         ...letter,
-        verification_status: 'Terverifikasi' as const,
+        verification_status: approval.verification_status,
+        verifications: approval.verifications,
         verification_note: ilVerifNote,
-        verified_by: user?.name || 'Pimpinan',
-        verified_date: new Date().toISOString(),
+        verified_by: approval.verified_by,
+        verified_date: approval.verified_date,
         bukti_tf_url: buktiUrl,
         updated_date: new Date().toISOString()
       };
@@ -227,7 +267,9 @@ export default function Verifikasi() {
           ref_type: 'internal_letter',
           ref_id: letter.id,
           ref_number: letter.internal_letter_number,
-          message: `✅ Internal Letter ${letter.internal_letter_number} telah disetujui oleh ${user?.name || 'Pimpinan'}.`,
+          message: approval.isFullyVerified
+            ? `✅ Internal Letter ${letter.internal_letter_number} telah terverifikasi penuh (${approval.verified_by}).`
+            : `✅ Internal Letter ${letter.internal_letter_number} diverifikasi oleh ${user?.name || 'Verifikator'} (menunggu verifikator lain).`,
           is_read: false,
           created_date: new Date().toISOString()
         });
@@ -255,12 +297,10 @@ export default function Verifikasi() {
         if (creator) targetUserId = creator.id;
       }
 
+      const rej = applyVerifierRejection(letter, 'internal_letter', user, ilRejectReason, docSettings, users);
       await saveIL.mutateAsync({
         ...letter,
-        verification_status: 'Ditolak',
-        verification_note: ilRejectReason,
-        verified_by: user?.name || 'Pimpinan',
-        verified_date: new Date().toISOString(),
+        ...rej,
         updated_date: new Date().toISOString()
       });
       try {
@@ -298,33 +338,39 @@ export default function Verifikasi() {
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         {/* Tabs */}
         <div className="flex items-center border-b border-gray-100 overflow-x-auto">
-          <button
-            onClick={() => setActiveTab('po')}
-            className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'po' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
-          >
-            <ShoppingCart className="w-4 h-4" />
-            PO Out
-            {pendingPOs.length > 0 && <span className="bg-red-100 text-red-600 py-0.5 px-2 rounded-full text-xs ml-1">{pendingPOs.length}</span>}
-            {activeTab === 'po' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
-          </button>
-          <button
-            onClick={() => setActiveTab('invoice')}
-            className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'invoice' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
-          >
-            <Receipt className="w-4 h-4" />
-            Invoice
-            {pendingInvoices.length > 0 && <span className="bg-red-100 text-red-600 py-0.5 px-2 rounded-full text-xs ml-1">{pendingInvoices.length}</span>}
-            {activeTab === 'invoice' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
-          </button>
-          <button
-            onClick={() => setActiveTab('il')}
-            className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'il' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
-          >
-            <Mail className="w-4 h-4" />
-            Internal Letter
-            {pendingILs.length > 0 && <span className="bg-red-100 text-red-600 py-0.5 px-2 rounded-full text-xs ml-1">{pendingILs.length}</span>}
-            {activeTab === 'il' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
-          </button>
+          {canVerifyPO && (
+            <button
+              onClick={() => setActiveTab('po')}
+              className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'po' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+            >
+              <ShoppingCart className="w-4 h-4" />
+              PO Out
+              {pendingPOs.length > 0 && <span className="bg-red-100 text-red-600 py-0.5 px-2 rounded-full text-xs ml-1">{pendingPOs.length}</span>}
+              {activeTab === 'po' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
+            </button>
+          )}
+          {canVerifyInvoice && (
+            <button
+              onClick={() => setActiveTab('invoice')}
+              className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'invoice' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+            >
+              <Receipt className="w-4 h-4" />
+              Invoice
+              {pendingInvoices.length > 0 && <span className="bg-red-100 text-red-600 py-0.5 px-2 rounded-full text-xs ml-1">{pendingInvoices.length}</span>}
+              {activeTab === 'invoice' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
+            </button>
+          )}
+          {canVerifyIL && (
+            <button
+              onClick={() => setActiveTab('il')}
+              className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'il' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+            >
+              <Mail className="w-4 h-4" />
+              Internal Letter
+              {pendingILs.length > 0 && <span className="bg-red-100 text-red-600 py-0.5 px-2 rounded-full text-xs ml-1">{pendingILs.length}</span>}
+              {activeTab === 'il' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
+            </button>
+          )}
         </div>
 
         <div className="p-0 overflow-x-auto">
@@ -361,6 +407,7 @@ export default function Verifikasi() {
                         <div className="flex items-center justify-between text-xs text-gray-500">
                           <span>Dibuat: {getCreatorName(po.created_by)}</span>
                         </div>
+                        <VerificationVerifierList doc={po} docType="po_out" compact />
                         <div className="grid grid-cols-3 gap-2 pt-1">
                           <button onClick={() => openDoc('po', po.id)} className="py-2 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg flex items-center justify-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
                           <button onClick={() => handleApprove('po', po)} disabled={savePO.isPending} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1 disabled:opacity-50"><Check className="w-3.5 h-3.5" /> Setuju</button>
@@ -408,6 +455,7 @@ export default function Verifikasi() {
                                 <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-bold tracking-wide ${po.type === 'DP' ? 'bg-orange-100 text-orange-700' : 'bg-blue-100 text-blue-700'}`}>{po.type}</span>
                               )}
                             </div>
+                            <VerificationVerifierList doc={po} docType="po_out" compact />
                           </td>
                           <td className="px-5 py-4 text-sm text-gray-900">{po.vendor_name}</td>
                           <td className="px-5 py-4 text-sm font-medium text-gray-900">{formatCurrency(po.total_nilai)}</td>
@@ -450,6 +498,7 @@ export default function Verifikasi() {
                             <p className="text-sm font-bold text-violet-700">{inv.invoice_number}</p>
                             <p className="text-sm font-semibold text-gray-900 mt-0.5">{custName}</p>
                             <p className="text-xs text-gray-500">Dibuat: {getCreatorName(inv.created_by)}</p>
+                            <VerificationVerifierList doc={inv} docType="invoice" compact />
                           </div>
                           <div className="text-right shrink-0">
                             <p className="text-xs font-medium text-gray-700">{formatDate(inv.invoice_date)}</p>
@@ -486,7 +535,10 @@ export default function Verifikasi() {
                     const custName = poIn?.customer_name || inv.customer_id;
                     return (
                       <tr key={inv.id} className="hover:bg-gray-50/50">
-                        <td className="px-5 py-4 text-sm font-semibold text-violet-700">{inv.invoice_number}</td>
+                        <td className="px-5 py-4 text-sm font-semibold text-violet-700">
+                          <div>{inv.invoice_number}</div>
+                          <VerificationVerifierList doc={inv} docType="invoice" compact />
+                        </td>
                         <td className="px-5 py-4 text-sm text-gray-900">{custName}</td>
                         <td className="px-5 py-4 text-sm text-gray-900">{formatDate(inv.invoice_date)}</td>
                         <td className="px-5 py-4 text-sm text-gray-500 italic">{getCreatorName(inv.created_by)}</td>
@@ -541,9 +593,10 @@ export default function Verifikasi() {
                           </div>
                         </div>
                         <div className="text-xs text-gray-500">Dibuat: {getCreatorName(letter.created_by)}</div>
+                        <VerificationVerifierList doc={letter} docType="internal_letter" compact />
                         <div className="grid grid-cols-3 gap-2 pt-1">
                           <button onClick={() => openDoc('internal-letters', letter.id)} className="py-2 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg flex items-center justify-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
-                          <button onClick={() => { setBuktiFile(null); setBuktiUrl(null); setIlVerifNote(''); setIlApproveModal({ isOpen: true, letter }); }} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1"><Check className="w-3.5 h-3.5" /> Setuju</button>
+                          <button onClick={() => { setBuktiFile(null); setBuktiUrl(letter.bukti_tf_url || null); setIlVerifNote(''); setIlApproveModal({ isOpen: true, letter }); }} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1"><Check className="w-3.5 h-3.5" /> Setuju</button>
                           <button onClick={() => { setIlRejectReason(''); setIlRejectModal({ isOpen: true, letter }); }} className="py-2 text-xs font-medium bg-red-50 text-red-600 rounded-lg flex items-center justify-center gap-1"><X className="w-3.5 h-3.5" /> Tolak</button>
                         </div>
                       </div>
@@ -585,6 +638,7 @@ export default function Verifikasi() {
                             )}
                           </div>
                           {letter.tanggal && <div className="text-[11px] text-gray-400 font-sans mt-0.5">{formatDate(letter.tanggal)}</div>}
+                          <VerificationVerifierList doc={letter} docType="internal_letter" compact />
                         </td>
                         <td className="px-5 py-4 text-sm text-gray-900">
                           <div className="flex flex-col">
@@ -599,7 +653,7 @@ export default function Verifikasi() {
                           <div className="flex items-center justify-end gap-2">
                             <button onClick={() => openDoc('internal-letters', letter.id)} className="px-3 py-1.5 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 flex items-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
                             <button
-                              onClick={() => { setBuktiFile(null); setBuktiUrl(null); setIlVerifNote(''); setIlApproveModal({ isOpen: true, letter }); }}
+                              onClick={() => { setBuktiFile(null); setBuktiUrl(letter.bukti_tf_url || null); setIlVerifNote(''); setIlApproveModal({ isOpen: true, letter }); }}
                               className="px-3 py-1.5 text-xs font-medium bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 flex items-center gap-1"
                             >
                               <Check className="w-3.5 h-3.5" /> Setuju

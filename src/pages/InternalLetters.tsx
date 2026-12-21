@@ -2,8 +2,10 @@ import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2, Printer, Plus, Pencil, SendHorizonal, X, FileText } from "lucide-react";
 import { PageHeader, Button } from "@/components/ui";
-import { useInternalLetters, useSaveInternalLetter, useDeleteInternalLetter, usePoIns, useVendors, useCompany, useSaveNotification, useUploadFile } from "@/hooks/useData";
+import { useInternalLetters, useSaveInternalLetter, useDeleteInternalLetter, usePoIns, useVendors, useCompany, useSaveNotification, useUploadFile, useDocumentSettings, useUsers } from "@/hooks/useData";
 import { generateAndUploadPdf } from "@/lib/pdfGenerator";
+import { resetVerificationOnRequest, isUserVerifierFor } from "@/lib/documentSettings";
+import { VerificationVerifierList } from "@/components/VerificationStatusPanel";
 import { useAuthStore } from "@/store/authStore";
 import { formatCurrency, formatDate, getDriveImageUrl } from "@/lib/utils";
 import AddInternalLetterModal from "@/components/AddInternalLetterModal";
@@ -34,6 +36,8 @@ export default function InternalLetters() {
   const { data: poIns = [] } = usePoIns();
   const { data: vendors = [] } = useVendors();
   const { data: company } = useCompany();
+  const { data: users = [] } = useUsers();
+  const { settings: docSettings } = useDocumentSettings();
   const saveIL = useSaveInternalLetter();
   const deleteIL = useDeleteInternalLetter();
   const saveNotification = useSaveNotification();
@@ -55,30 +59,43 @@ export default function InternalLetters() {
   const [isSaving, setIsSaving] = useState(false);
   const [mintaVerifId, setMintaVerifId] = useState<string | null>(null);
 
+  const isCreatorIlVerifier = isUserVerifierFor(user?.id, 'internal_letter', docSettings);
+
   const handleMintaVerifikasi = async (letter: InternalLetter) => {
-    if (!window.confirm(`Minta verifikasi pimpinan untuk IL: ${letter.internal_letter_number}?`)) return;
+    if (isCreatorIlVerifier && !letter.bukti_tf_url) {
+      toast.info('Karena Anda verifikator Internal Letter, silakan unggah Bukti Transfer terlebih dahulu di halaman detail atau edit surat.');
+      navigate(`/internal-letters/${letter.id}`);
+      return;
+    }
+    if (!window.confirm(`Minta verifikasi untuk IL: ${letter.internal_letter_number}?`)) return;
     setMintaVerifId(letter.id);
+    const reqState = resetVerificationOnRequest('internal_letter', user, docSettings, users);
     try {
       await saveIL.mutateAsync({
         ...letter,
-        verification_status: 'Menunggu Verifikasi',
+        verification_status: reqState.verification_status,
+        verifications: reqState.verifications,
+        verification_note: reqState.verification_note,
+        ...(reqState.verified_by ? { verified_by: reqState.verified_by, verified_date: reqState.verified_date } : {}),
         updated_date: new Date().toISOString()
       });
-      try {
-        await saveNotification.mutateAsync({
-          id: Date.now().toString(),
-          from_user_id: user?.id || 'system',
-          from_user_name: user?.name || 'System',
-          to_user_id: 'pimpinan',
-          type: 'verification_request',
-          ref_type: 'internal_letter',
-          ref_id: letter.id,
-          ref_number: letter.internal_letter_number,
-          message: `${user?.name || 'Staff'} meminta verifikasi Internal Letter: ${letter.internal_letter_number}`,
-          is_read: false,
-          created_date: new Date().toISOString()
-        });
-      } catch { /* notifikasi gagal, status sudah berubah */ }
+      if (reqState.notifyUserIds.length > 0) {
+        try {
+          await saveNotification.mutateAsync({
+            id: Date.now().toString(),
+            from_user_id: user?.id || 'system',
+            from_user_name: user?.name || 'System',
+            to_user_id: reqState.notifyUserIds.join(','),
+            type: 'verification_request',
+            ref_type: 'internal_letter',
+            ref_id: letter.id,
+            ref_number: letter.internal_letter_number,
+            message: `${user?.name || 'Staff'} meminta verifikasi Internal Letter: ${letter.internal_letter_number}`,
+            is_read: false,
+            created_date: new Date().toISOString()
+          });
+        } catch { /* notifikasi gagal, status sudah berubah */ }
+      }
       refetch();
     } catch {
       toast.error('Gagal mengubah status verifikasi');
@@ -295,6 +312,7 @@ export default function InternalLetters() {
                               Perlu Verifikasi
                             </span>
                           )}
+                          <VerificationVerifierList doc={letter} docType="internal_letter" compact />
                         </td>
 
                         <td className="px-6 py-4">
@@ -314,8 +332,8 @@ export default function InternalLetters() {
 
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {/* Minta Verifikasi — only for non-admin when status allows it */}
-                            {!user?.is_super_admin && (
+                            {/* Minta Verifikasi — tampil jika belum Terverifikasi / Menunggu Verifikasi */}
+                            {(
                               letter.verification_status === 'Perlu Verifikasi' ||
                               letter.verification_status === 'Ditolak' ||
                               !letter.verification_status

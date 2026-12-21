@@ -48,3 +48,35 @@ export function getDriveImageUrl(url: string | undefined | null): string {
   }
   return url;
 }
+
+export function normalizeIndonesianPhoneDigits(raw: unknown): string {
+  const digits = String(raw ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('62')) return digits.slice(2);
+  if (digits.startsWith('0')) return digits.slice(1);
+  return digits;
+}
+
+export function formatIndonesianPhone(raw: unknown): string {
+  const d = normalizeIndonesianPhoneDigits(raw);
+  if (!d) return '-';
+  if (d.length <= 3) return `+62 ${d}`;
+  if (d.length <= 7) return `+62 ${d.slice(0, 3)}-${d.slice(3)}`;
+  return `+62 ${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
+}
+
+export function toIndonesianPhoneStorage(raw: unknown): string {
+  const d = normalizeIndonesianPhoneDigits(raw);
+  return d ? `+62${d}` : '';
+}
+
+export function toWhatsAppDigits(raw: unknown): string {
+  const d = normalizeIndonesianPhoneDigits(raw);
+  return d ? `62${d}` : '';
+}
+
+export function isValidIndonesianPhone(raw: unknown): boolean {
+  const d = normalizeIndonesianPhoneDigits(raw);
+  if (!d) return true;
+  return /^8[1-9][0-9]{7,11}$/.test(d);
+}

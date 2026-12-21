@@ -1,75 +1,114 @@
 import { useState } from 'react';
 import { PageHeader, Button } from '@/components/ui';
-import { useUsers, useSaveUser, useDeleteUser, useRoles } from '@/hooks/useData';
-import { Loader2, Plus, Pencil, Trash2, UserCircle, X } from 'lucide-react';
-import type { AppUser } from '@/types';
+import { useUsers, useSaveUser, useRoles } from '@/hooks/useData';
+import { Loader2, Plus, Pencil, UserCircle, X } from 'lucide-react';
+import type { AppUser, Role } from '@/types';
+import {
+  formatIndonesianPhone,
+  isValidIndonesianPhone,
+  normalizeIndonesianPhoneDigits,
+  toIndonesianPhoneStorage,
+} from '@/lib/utils';
 import { toast } from '@/store/toastStore';
+
+const isTruthyFlag = (val: unknown) => val === true || val === 'TRUE' || val === 'true';
+
+const isRoleSuperAdmin = (role?: Role) =>
+  Boolean(role && (role.id === 'ROLE-SUPERADMIN' || isTruthyFlag(role.is_super_admin)));
 
 export default function Users() {
   const { data: users = [], isLoading } = useUsers();
   const { data: roles = [] } = useRoles();
   const saveUser = useSaveUser();
-  const deleteUser = useDeleteUser();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<Partial<AppUser> | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [position, setPosition] = useState('');
   const [roleId, setRoleId] = useState('');
   const [status, setStatus] = useState<'Active' | 'Inactive'>('Active');
   const [isSaving, setIsSaving] = useState(false);
 
+  const isUserSuperAdmin = (u: Partial<AppUser> | null) => {
+    if (!u) return false;
+    if (u.id === 'USR-SUPERADMIN') return true;
+    const userRole = roles.find(r => r.id === u.role_id);
+    return isRoleSuperAdmin(userRole);
+  };
+
+  const isEditingSuperAdmin = isUserSuperAdmin(editingUser);
+
   const openNew = () => {
     setEditingUser(null);
-    setName(''); setEmail(''); setPassword(''); setRoleId(''); setStatus('Active');
+    setName(''); setEmail(''); setPhone(''); setPassword(''); setPosition(''); setRoleId(''); setStatus('Active');
     setIsModalOpen(true);
   };
 
   const openEdit = (user: AppUser) => {
+    const superAdmin = isUserSuperAdmin(user);
     setEditingUser(user);
-    setName(user.name); setEmail(user.email); setPassword(''); setRoleId(user.role_id); setStatus(user.status);
+    setName(user.name);
+    setEmail(user.email);
+    setPhone(normalizeIndonesianPhoneDigits(user.phone));
+    setPassword('');
+    setPosition(user.position || '');
+    setRoleId(user.role_id);
+    setStatus(superAdmin ? 'Active' : (user.status === 'Inactive' ? 'Inactive' : 'Active'));
     setIsModalOpen(true);
   };
 
   const handleSave = async () => {
-    if (!name.trim() || !email.trim() || !roleId) return;
+    if (!name.trim() || !email.trim() || !roleId) {
+      toast.error('Nama, email, dan role wajib diisi');
+      return;
+    }
+    const normalizedPhone = normalizeIndonesianPhoneDigits(phone);
+    if (normalizedPhone && !isValidIndonesianPhone(normalizedPhone)) {
+      toast.error('Format No HP Indonesia tidak valid (contoh: 081234567890 atau +62 812-3456-7890)');
+      return;
+    }
+    if (!editingUser?.id && !password.trim()) {
+      toast.error('Password wajib diisi untuk pegawai baru');
+      return;
+    }
+
+    const selectedRole = roles.find(r => r.id === roleId);
+    if (!isEditingSuperAdmin) {
+      if (isRoleSuperAdmin(selectedRole)) {
+        toast.error('Role Super Admin tidak dapat dipilih');
+        return;
+      }
+      if (selectedRole?.status === 'Inactive') {
+        toast.error('Role yang dipilih sedang Inactive dan tidak bisa dipakai');
+        return;
+      }
+    }
+
     setIsSaving(true);
     try {
-      const selectedRole = roles.find(r => r.id === roleId);
       const payload: Partial<AppUser> = {
         ...(editingUser?.id ? { id: editingUser.id } : { id: `USR-${Date.now()}`, created_date: new Date().toISOString() }),
         name: name.trim(),
         email: email.trim(),
-        role_id: roleId,
-        role_name: selectedRole?.role_name || '',
-        status,
+        phone: toIndonesianPhoneStorage(normalizedPhone),
+        position: position.trim(),
+        role_id: isEditingSuperAdmin ? (editingUser?.role_id || 'ROLE-SUPERADMIN') : roleId,
+        role_name: selectedRole?.role_name || editingUser?.role_name || '',
+        status: isEditingSuperAdmin ? 'Active' : status,
       };
-      // Only include password if it was filled in
       if (password.trim()) {
         payload.password = password.trim();
-      } else if (editingUser?.id) {
-        // Retain old password; the backend will only update fields provided
-      } else {
-        payload.password = password; // required for new user
       }
       await saveUser.mutateAsync(payload);
       setIsModalOpen(false);
       toast.success(editingUser ? 'Pegawai berhasil diperbarui' : 'Pegawai berhasil ditambahkan');
-    } catch {
-      toast.error('Gagal menyimpan pegawai');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal menyimpan pegawai');
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    if (!confirm('Hapus pegawai ini?')) return;
-    try {
-      await deleteUser.mutateAsync(id);
-      toast.success('Pegawai berhasil dihapus');
-    } catch {
-      toast.error('Gagal menghapus pegawai');
     }
   };
 
@@ -102,43 +141,57 @@ export default function Users() {
               <tr>
                 <th className="px-6 py-4 text-xs uppercase tracking-wide">Nama</th>
                 <th className="px-6 py-4 text-xs uppercase tracking-wide">Email</th>
+                <th className="px-6 py-4 text-xs uppercase tracking-wide">No. HP</th>
+                <th className="px-6 py-4 text-xs uppercase tracking-wide">Jabatan</th>
                 <th className="px-6 py-4 text-xs uppercase tracking-wide">Role</th>
                 <th className="px-6 py-4 text-xs uppercase tracking-wide">Status</th>
                 <th className="px-6 py-4 text-right text-xs uppercase tracking-wide">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {users.map(user => (
-                <tr key={user.id} className="hover:bg-gray-50/50">
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2">
-                      <UserCircle className="w-5 h-5 text-gray-400" />
-                      <span className="font-medium text-gray-900">{user.name}</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-gray-600">{user.email}</td>
-                  <td className="px-6 py-4">
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                      {user.role_name || roles.find(r => r.id === user.role_id)?.role_name || user.role_id}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${user.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
-                      {user.status}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button onClick={() => openEdit(user)} className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded">
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button onClick={() => handleDelete(user.id)} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {users.map(user => {
+                const userRole = roles.find(r => r.id === user.role_id);
+                const superAdmin = isUserSuperAdmin(user);
+                const displayStatus = superAdmin ? 'Active' : (user.status || 'Active');
+                const isRoleInactive = !superAdmin && userRole?.status === 'Inactive';
+                return (
+                  <tr key={user.id} className="hover:bg-gray-50/50">
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-2">
+                        <UserCircle className="w-5 h-5 text-gray-400" />
+                        <span className="font-medium text-gray-900">{user.name}</span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-gray-600">{user.email}</td>
+                    <td className="px-6 py-4 text-gray-600 whitespace-nowrap font-mono text-xs">{formatIndonesianPhone(user.phone)}</td>
+                    <td className="px-6 py-4 text-gray-700">{user.position || '-'}</td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                          {userRole?.role_name || user.role_name || user.role_id}
+                        </span>
+                        {isRoleInactive && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-100 text-red-700">
+                            Role Inactive
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${displayStatus === 'Active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+                        {displayStatus}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <button onClick={() => openEdit(user)} className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded" title="Edit Pegawai">
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           </div>
@@ -165,6 +218,28 @@ export default function Users() {
                 <input type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400" placeholder="ahmad@example.com" />
               </div>
               <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1.5">No. HP (Format Indonesia)</label>
+                <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-blue-400">
+                  <span className="px-3 py-2 bg-gray-50 text-gray-600 text-sm font-medium border-r border-gray-200 select-none">
+                    +62
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    value={phone}
+                    onChange={e => setPhone(normalizeIndonesianPhoneDigits(e.target.value))}
+                    className="w-full px-3 py-2 text-sm focus:outline-none"
+                    placeholder="81234567890"
+                    maxLength={13}
+                  />
+                </div>
+                <p className="text-[11px] text-gray-400 mt-1">Masukkan nomor setelah +62 (cth: 81234567890 atau tempel 0812...).</p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1.5">Jabatan</label>
+                <input type="text" value={position} onChange={e => setPosition(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400" placeholder="contoh: Direktur, Finance, Purchasing" />
+              </div>
+              <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1.5">
                   Password {editingUser ? <span className="text-gray-400 font-normal">(Kosongkan jika tidak diubah)</span> : <span className="text-red-500">*</span>}
                 </label>
@@ -172,22 +247,45 @@ export default function Users() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1.5">Role</label>
-                <select value={roleId} onChange={e => setRoleId(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400 bg-white">
+                <select
+                  value={roleId}
+                  onChange={e => setRoleId(e.target.value)}
+                  disabled={isEditingSuperAdmin}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400 bg-white disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed"
+                >
                   <option value="">-- Pilih Role --</option>
                   {roles.map(r => {
+                    const superRole = isRoleSuperAdmin(r);
+                    if (superRole && !isEditingSuperAdmin) {
+                      return (
+                        <option key={r.id} value={r.id} disabled>
+                          {r.role_name} (Khusus akun setup)
+                        </option>
+                      );
+                    }
+                    const isInactive = r.status === 'Inactive';
                     const isPimpinan = r.role_name?.toLowerCase() === 'pimpinan';
                     const isTaken = isPimpinan && users.some(u => u.role_id === r.id && u.id !== editingUser?.id);
+                    const isDisabled = (!isEditingSuperAdmin && isInactive) || isTaken;
+                    const suffix = isInactive ? ' (Inactive)' : isTaken ? ' (Sudah dipakai)' : '';
                     return (
-                      <option key={r.id} value={r.id} disabled={isTaken}>
-                        {r.role_name} {isTaken ? '(Sudah dipakai)' : ''}
+                      <option key={r.id} value={r.id} disabled={isDisabled}>
+                        {r.role_name}{suffix}
                       </option>
                     );
                   })}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1.5">Status</label>
-                <select value={status} onChange={e => setStatus(e.target.value as 'Active' | 'Inactive')} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400 bg-white">
+                <label className="block text-xs font-medium text-gray-700 mb-1.5">
+                  Status {isEditingSuperAdmin && <span className="text-gray-400 font-normal">(Super Admin selalu Active)</span>}
+                </label>
+                <select
+                  value={isEditingSuperAdmin ? 'Active' : status}
+                  onChange={e => setStatus(e.target.value as 'Active' | 'Inactive')}
+                  disabled={isEditingSuperAdmin}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400 bg-white disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed"
+                >
                   <option value="Active">Active</option>
                   <option value="Inactive">Inactive</option>
                 </select>

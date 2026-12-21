@@ -7,7 +7,8 @@ import {
   useBelanjaDapurOut, useSaveBelanjaDapurOut, useDeleteBelanjaDapurOut,
   useUploadFile, useCompany
 } from '@/hooks/useData';
-import { Loader2, Plus, Pencil, Trash2, ArrowDownCircle, ArrowUpCircle, Wallet, FileText, X, Printer, MapPin, Phone, Mail, AtSign } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, ArrowDownCircle, ArrowUpCircle, Wallet, FileText, X, Printer } from 'lucide-react';
+import DocumentWatermarkFooter from '@/components/DocumentWatermarkFooter';
 import { formatCurrency, formatDate, getDriveImageUrl } from '@/lib/utils';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import type { BelanjaPemasukan, BelanjaPengeluaran } from '@/types';
@@ -619,32 +620,7 @@ export default function BelanjaDapur() {
 
       <div className="hidden print:block bg-white text-[12pt] relative z-0" id="report-doc">
         {/* Watermark & footer — absolute on screen, fixed on print */}
-        <img className="print-wm-tl" src="/watermark.png" alt="" />
-        <img className="print-wm-br" src="/watermark.png" alt="" />
-        <div className="print-page-footer">
-          <div className="text-right text-[7.5pt] text-gray-700 leading-tight flex flex-col gap-0.5 ml-auto">
-            <div className="flex items-center justify-end gap-1.5">
-              <span>HO: Citra Grand City – Tropical Valley - SB06/11 - Palembang – Sumatera Selatan</span>
-              <MapPin className="w-3 h-3 text-red-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>RO: Jl. Bratang Gede I No. 8 – Surabaya – Jawa Timur</span>
-              <MapPin className="w-3 h-3 text-red-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>+62-823-3587-8789, +62-857-3292-9919</span>
-              <Phone className="w-3 h-3 text-green-600" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>morganpowerindo@gmail.com</span>
-              <Mail className="w-3 h-3 text-blue-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>morgan_powerindo</span>
-              <AtSign className="w-3 h-3 text-pink-600" />
-            </div>
-          </div>
-        </div>
+        <DocumentWatermarkFooter docType="belanja" />
         <table className="w-full" style={{borderCollapse:'collapse'}}>
           <thead>
             <tr>

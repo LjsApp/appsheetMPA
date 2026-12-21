@@ -1,14 +1,18 @@
 import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Download, RotateCcw, Loader2, MapPin, Phone, Mail, AtSign, ExternalLink } from 'lucide-react';
+import { Download, RotateCcw, Loader2, ExternalLink } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
+import DocumentWatermarkFooter from '@/components/DocumentWatermarkFooter';
 import {
   useSuratJalan,
   usePoIns,
   useNeracaItems,
   useCompany,
+  useDocumentSettings,
+  useUsers,
 } from '@/hooks/useData';
 import { getDriveImageUrl, formatDate } from '@/lib/utils';
+import { buildWhatsAppQrUrl, resolveSigner } from '@/lib/documentSettings';
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -24,6 +28,8 @@ export default function SuratJalanDetail() {
   const { data: suratJalanList = [], isLoading: loadingSJ } = useSuratJalan();
   const { data: poIns = [], isLoading: loadingPo } = usePoIns();
   const { data: company, isLoading: loadingCompany } = useCompany();
+  const { data: users = [], isLoading: loadingUsers } = useUsers();
+  const { settings: docSettings, isLoading: loadingDocSettings } = useDocumentSettings();
 
   const sj = suratJalanList.find(s => s.id === id);
   const po = poIns.find(p => p.id === sj?.po_in_id);
@@ -38,7 +44,7 @@ export default function SuratJalanDetail() {
     }
   }, [company?.name, sj?.sj_number]);
 
-  const isLoading = loadingSJ || loadingPo || loadingCompany || loadingItems;
+  const isLoading = loadingSJ || loadingPo || loadingCompany || loadingItems || loadingUsers || loadingDocSettings;
 
   useEffect(() => {
     if (!isLoading && sj) {
@@ -58,9 +64,8 @@ export default function SuratJalanDetail() {
   }
 
   const companyName = company?.name || 'PT. Morgan Powerindo Amerta';
-  const waPhone = String(company?.phone || '6281328213968');
   const waMessage = `Halo selamat ${getGreeting()}, izin bertanya terkait Surat Jalan ${sj.sj_number} untuk ${po?.customer_name || ''}`;
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(`https://wa.me/${waPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(waMessage)}`)}`;
+  const qrUrl = buildWhatsAppQrUrl('surat_jalan', waMessage, docSettings, users, 150);
 
   return (
     <div className="space-y-5 pb-20">
@@ -114,33 +119,7 @@ export default function SuratJalanDetail() {
       <div className="bg-white max-w-[860px] min-w-[760px] print:min-w-0 mx-auto text-[12pt] relative overflow-hidden z-0" id="surat-jalan-doc">
         
         {/* Watermark & footer - absolute on screen, fixed on print */}
-        <img className="print-wm-tl" src="/watermark.png" alt="" />
-        <img className="print-wm-br" src="/watermark.png" alt="" />
-        <div className="print-page-footer">
-          <img src="/watermark2.png" alt="Logo" style={{height:'28px', opacity:0.85}} />
-          <div className="text-right text-[7.5pt] text-gray-700 leading-tight flex flex-col gap-0.5">
-            <div className="flex items-center justify-end gap-1.5">
-              <span>HO: Citra Grand City – Tropical Valley - SB06/11 - Palembang – Sumatera Selatan</span>
-              <MapPin className="w-3 h-3 text-red-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>RO: Jl. Bratang Gede I No. 8 – Surabaya – Jawa Timur</span>
-              <MapPin className="w-3 h-3 text-red-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>+62-823-3587-8789, +62-857-3292-9919</span>
-              <Phone className="w-3 h-3 text-green-600" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>morganpowerindo@gmail.com</span>
-              <Mail className="w-3 h-3 text-blue-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>morgan_powerindo</span>
-              <AtSign className="w-3 h-3 text-pink-600" />
-            </div>
-          </div>
-        </div>
+        <DocumentWatermarkFooter docType="surat_jalan" />
 
         <table className="w-full" style={{ borderCollapse: 'collapse' }}>
 
@@ -258,17 +237,30 @@ export default function SuratJalanDetail() {
                       </div>
 
                       {/* Right — company with QR */}
-                      <div className="text-gray-800 text-center flex flex-col items-center" style={{ minWidth: '200px' }}>
-                        <p className="invisible">Diterima,</p>
-                        <p className="mt-1">Hormat kami,</p>
-                        <p className="mt-1 font-semibold text-gray-900">{companyName}</p>
-                        <div className="w-16 h-16 border border-gray-200 p-1 bg-white overflow-hidden my-2">
-                          <img src={qrUrl} alt="QR Code" className="w-full h-full object-contain" />
-                        </div>
-                        <p className="text-[9pt] text-gray-400 mb-2">Scan untuk verifikasi</p>
-                        <p className="font-bold text-gray-900 underline">{company?.leader_name || 'Admin'}</p>
-                        <p className="text-gray-700 mt-0.5">{company?.admin_position || 'Direktur'}</p>
-                      </div>
+                      {(() => {
+                        const signer = resolveSigner('surat_jalan', docSettings, users, company);
+                        return (
+                          <div className="text-gray-800 text-center flex flex-col items-center" style={{ minWidth: '200px' }}>
+                            <p className="invisible">Diterima,</p>
+                            <p className="mt-1">Hormat kami,</p>
+                            <p className="mt-1 font-semibold text-gray-900">{companyName}</p>
+                            {qrUrl ? (
+                              <>
+                                <div className="w-16 h-16 border border-gray-200 p-1 bg-white overflow-hidden my-2">
+                                  <img src={qrUrl} alt="QR Code" className="w-full h-full object-contain" />
+                                </div>
+                                <p className="text-[9pt] text-gray-400 mb-2">Scan untuk verifikasi</p>
+                              </>
+                            ) : (
+                              <div className="w-16 h-16 border-2 border-dashed border-gray-300 flex items-center justify-center p-1 text-center text-[8px] text-gray-400 my-2">
+                                No. WA belum diatur
+                              </div>
+                            )}
+                            <p className="font-bold text-gray-900 underline">{signer.name}</p>
+                            {signer.position && <p className="text-gray-700 mt-0.5">{signer.position}</p>}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 

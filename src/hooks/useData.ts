@@ -1,23 +1,62 @@
+import { useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { fetchApi } from '../services/api';
 export { fetchApi };
-import type { Customer, Vendor, Product, Inquiry, PIC, PicVendor, Neraca, NeracaDetail, NeracaItem, VendorDiscount, NeracaQuotation, Company, PurchaseOrder, POIn, SuratJalan, Invoice, InternalLetter, AppUser, Role, BelanjaPemasukan, BelanjaPengeluaran } from '../types';
+import type { Customer, Vendor, Product, Inquiry, PIC, PicVendor, Neraca, NeracaDetail, NeracaItem, VendorDiscount, NeracaQuotation, Company, PurchaseOrder, POIn, SuratJalan, Invoice, InternalLetter, AppUser, Role, BelanjaPemasukan, BelanjaPengeluaran, DocumentSettingRow, VerifiableDocType } from '../types';
 import { useAuthStore } from '../store/authStore';
+import { parseDocumentSettings, isUserAnyVerifier, isUserVerifierFor } from '../lib/documentSettings';
+
+// ==================== Document Settings ====================
+
+export function useDocumentSettingsRows() {
+  return useQuery<DocumentSettingRow[]>({
+    queryKey: ['document_settings'],
+    queryFn: () => fetchApi('getDocumentSettings'),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useDocumentSettings() {
+  const query = useDocumentSettingsRows();
+  const settings = useMemo(() => parseDocumentSettings(query.data), [query.data]);
+  return {
+    ...query,
+    settings,
+  };
+}
+
+export function useSaveDocumentSetting() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Partial<DocumentSettingRow>) => fetchApi('saveDocumentSettings', 'POST', data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['document_settings'] });
+    },
+  });
+}
 
 // ─── Row-level filter helper ───────────────────────────────────────────────────
-// Returns a selector that keeps all rows for super-admin, or only the rows
-// whose `created_by` matches the current user's name OR id for regular users.
-function useOwnerSelector<T extends { created_by?: string }>() {
+// Returns a selector that keeps all rows for super-admin (or assigned verifiers),
+// or only rows whose `created_by` matches the current user's name OR id.
+function useOwnerSelector<T extends { created_by?: string }>(verifierDocType?: VerifiableDocType | 'any') {
   const user = useAuthStore(state => state.user);
-  return (data: T[]) => {
+  const { settings } = useDocumentSettings();
+  const canViewAllAsVerifier =
+    verifierDocType === 'any'
+      ? isUserAnyVerifier(user?.id, settings)
+      : verifierDocType
+        ? isUserVerifierFor(user?.id, verifierDocType, settings)
+        : false;
+
+  return useCallback((data: T[]) => {
     if (!user) return [];
-    if (user.is_super_admin) return data; // super admin sees everything
+    if (user.is_super_admin || canViewAllAsVerifier) return data;
     return data.filter(row =>
       !row.created_by ||
       row.created_by === user.name ||
       row.created_by === user.id
     );
-  };
+  }, [user, canViewAllAsVerifier]);
 }
 
 // ==================== Customers ====================
@@ -322,13 +361,21 @@ export function useInitNeracaSheets() {
 // ==================== Neraca Quotations ====================
 
 export function useNeracaQuotations(neracaId?: string) {
-  const select = useOwnerSelector<NeracaQuotation>();
+  const select = useOwnerSelector<NeracaQuotation>('any');
   return useQuery<NeracaQuotation[]>({
     queryKey: ['neraca_quotations', neracaId ?? 'all'],
     queryFn: () => neracaId
       ? fetchApi(`getNeracaQuotations&neraca_id=${neracaId}`)
       : fetchApi('getNeracaQuotations'),
     select,
+    staleTime: 60 * 1000,
+  });
+}
+
+export function useAllNeracaQuotations() {
+  return useQuery<NeracaQuotation[]>({
+    queryKey: ['neraca_quotations', 'all'],
+    queryFn: () => fetchApi('getNeracaQuotations'),
     staleTime: 60 * 1000,
   });
 }
@@ -364,7 +411,7 @@ export function useGetNextQuotationNumber() {
 // ==================== PO Out ====================
 
 export function usePurchaseOrders() {
-  const select = useOwnerSelector<PurchaseOrder>();
+  const select = useOwnerSelector<PurchaseOrder>('po_out');
   return useQuery<PurchaseOrder[]>({
     queryKey: ['purchase_orders'],
     queryFn: async () => {
@@ -483,7 +530,7 @@ export function useSaveCompany() {
 // ==================== PO In ====================
 
 export function usePoIns() {
-  const select = useOwnerSelector<POIn>();
+  const select = useOwnerSelector<POIn>('any');
   return useQuery<POIn[]>({
     queryKey: ['po_ins'],
     queryFn: () => fetchApi('getPoIns'),
@@ -547,7 +594,7 @@ export const useDeleteSuratJalan = () => {
 // ==================== INVOICES ====================
 
 export const useInvoices = () => {
-  const select = useOwnerSelector<Invoice>();
+  const select = useOwnerSelector<Invoice>('invoice');
   return useQuery<Invoice[]>({
     queryKey: ['invoices'],
     queryFn: () => fetchApi('getInvoices'),
@@ -579,7 +626,7 @@ export const useDeleteInvoice = () => {
 // ==================== INTERNAL LETTERS ====================
 
 export function useInternalLetters() {
-  const select = useOwnerSelector<InternalLetter>();
+  const select = useOwnerSelector<InternalLetter>('internal_letter');
   return useQuery<InternalLetter[]>({
     queryKey: ['internal_letters'],
     queryFn: () => fetchApi('getInternalLetters'),

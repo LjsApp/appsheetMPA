@@ -36,7 +36,7 @@ export function calcBaseHargaJual(item: NeracaItem, items: NeracaItem[], detail:
   const hb = Number(item.harga_beli) || 0;
   const qty = Number(item.qty) || 1;
 
-  let hbDiskon = hb; 
+  let hbDiskon = hb;
 
   const sameVK = items.filter(i => i.category_vk === item.category_vk).length || 1;
   const sameKC = items.filter(i => i.category_kc === item.category_kc).length || 1;
@@ -44,7 +44,7 @@ export function calcBaseHargaJual(item: NeracaItem, items: NeracaItem[], detail:
 
   const ongkirVKPerItem = getOngkirVK(detail, item.category_vk) / sameVK;
   const ongkirKCPerItem = getOngkirKC(detail, item.category_kc) / sameKC;
-  
+
   const difficultyPct = getDifficultyValue(detail, item.difficulty);
   const difficultyPerItem = (hbDiskon * (difficultyPct / 100)) / sameDiff;
 
@@ -58,7 +58,7 @@ export function calculateNeracaGrandTotal(items: NeracaItem[], detailData: Parti
   const baseJualTotal = items.reduce((sum, item) => sum + calcBaseHargaJual(item, items, detail), 0);
   const totalUnCost = baseJualTotal * (unCostPct / 100);
   const unCostPerItem = items.length > 0 ? totalUnCost / items.length : 0;
-  
+
   const jualTotal = items.reduce((sum, item) => {
     const baseHj = calcBaseHargaJual(item, items, detail);
     return sum + (baseHj + unCostPerItem);
@@ -69,7 +69,7 @@ export function calculateNeracaGrandTotal(items: NeracaItem[], detailData: Parti
   const jualAfterDisc = jualTotal * (1 - discPct / 100);
   const ppn = jualAfterDisc * (ppnPct / 100);
   const grandTotal = jualAfterDisc + ppn;
-  
+
   return grandTotal;
 }
 

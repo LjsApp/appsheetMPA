@@ -183,6 +183,7 @@ export interface PurchaseOrder {
   verification_note?: string;
   verified_by?: string;
   verified_date?: string;
+  verifications?: string; // JSON array of VerifierApproval
   created_date: string;
   updated_date: string;
 }
@@ -216,6 +217,7 @@ export interface Invoice {
   verification_note?: string;
   verified_by?: string;
   verified_date?: string;
+  verifications?: string; // JSON array of VerifierApproval
   created_date: string;
   payment_status?: 'Belum Dibayar' | 'Lunas';
   payment_date?: string;
@@ -362,9 +364,6 @@ export interface Company {
   logo_url: string;       // URL logo dari Google Drive
   address: string;        // Alamat lengkap
   email: string;
-  phone: string;
-  leader_name?: string;   // Nama pimpinan / penandatangan
-  admin_position: string; // Posisi admin untuk tanda tangan quotation
   bank_name?: string;
   bank_account_name?: string;
   bank_account_number?: string;
@@ -424,6 +423,7 @@ export interface InternalLetter {
   verification_note?: string;  // Catatan dari pimpinan
   verified_by?: string;        // Nama pimpinan yang memverifikasi
   verified_date?: string;      // Tanggal verifikasi
+  verifications?: string;      // JSON array of VerifierApproval
   bukti_tf_url?: string;       // URL bukti transfer yang diupload pimpinan
   created_date: string;
   updated_date: string;
@@ -435,7 +435,8 @@ export interface Role {
   id: string;
   role_name: string;
   permissions: string; // JSON array of allowed paths, e.g. ["/inquiries", "/neraca"]
-  is_super_admin?: boolean; // If true, all permissions granted
+  is_super_admin?: boolean | string; // If true, all permissions granted
+  status?: 'Active' | 'Inactive';
   created_date?: string;
 }
 
@@ -446,8 +447,83 @@ export interface AppUser {
   password?: string; // Only sent when creating/updating
   role_id: string;
   role_name?: string; // Denormalized for display
+  position?: string; // Jabatan karyawan
+  phone?: string; // No HP format Indonesia (+62...)
   status: 'Active' | 'Inactive';
   created_date?: string;
+}
+
+// ==================== DOCUMENT SETTINGS ====================
+
+export type VerifiableDocType = 'po_out' | 'internal_letter' | 'invoice';
+export type SignatureDocType = 'quotation' | 'po_out' | 'internal_letter' | 'surat_jalan' | 'invoice';
+export type QrBarcodeDocType = 'quotation' | 'po_out' | 'surat_jalan' | 'invoice';
+export type LayoutDocType = 'quotation' | 'po_out' | 'internal_letter' | 'surat_jalan' | 'invoice' | 'belanja';
+
+export interface VerifierApproval {
+  user_id: string;
+  user_name: string;
+  status: 'Menunggu' | 'Terverifikasi' | 'Ditolak';
+  note?: string;
+  verified_date?: string;
+}
+
+export interface VerificationSettingsConfig {
+  po_out: string[];
+  internal_letter: string[];
+  invoice: string[];
+}
+
+export interface SignatureSettingsConfig {
+  quotation: string;       // user_id penandatangan Quotation
+  po_out: string;          // user_id penandatangan PO Out
+  internal_letter: string; // user_id "Menyetujui" pada Internal Letter ("Mengetahui" otomatis dari pembuat Quotation)
+  surat_jalan: string;     // user_id penandatangan Surat Jalan
+  invoice: string;         // user_id penandatangan Invoice & Kwitansi
+}
+
+export interface HeaderFooterDocConfig {
+  show_top_watermark: boolean;
+  top_image_url: string;
+  top_position: 'top-left' | 'top-center' | 'top-right';
+  top_width_px: number;
+  top_opacity: number;
+  top_flip_h?: boolean;
+  top_flip_v?: boolean;
+
+  show_bottom_watermark: boolean;
+  bottom_image_url: string;
+  bottom_position: 'bottom-right' | 'bottom-center' | 'bottom-left';
+  bottom_width_px: number;
+  bottom_opacity: number;
+  bottom_flip_h?: boolean;
+  bottom_flip_v?: boolean;
+
+  show_footer: boolean;
+  footer_logo_url: string;
+  footer_logo_position: 'left' | 'right' | 'center';
+  footer_logo_height_px: number;
+  footer_flip_h?: boolean;
+  footer_flip_v?: boolean;
+  footer_show_contact: boolean;
+}
+
+export type HeaderFooterSettingsConfig = Record<LayoutDocType, HeaderFooterDocConfig>;
+
+export interface WhatsAppBarcodeSettingsConfig {
+  default_user_id: string;
+  quotation: string;
+  po_out: string;
+  surat_jalan: string;
+  invoice: string;
+}
+
+export interface DocumentSettingRow {
+  id: string;
+  setting_key: 'verifikasi_surat' | 'tanda_tangan' | 'header_footer' | 'whatsapp_barcode';
+  setting_value: string;
+  updated_by?: string;
+  updated_date?: string;
 }
 
 export type NotificationType = 'verification_request' | 'verification_result';

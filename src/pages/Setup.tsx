@@ -21,13 +21,14 @@ export default function Setup() {
     const checkSetupStatus = async () => {
       try {
         const res = await fetchApi('checkSetup', 'GET', {});
-        if (res.isSetupComplete) {
+        if (res?.isSetupComplete) {
           // If already setup, go to login
           navigate('/login', { replace: true });
         } else {
           setChecking(false);
         }
-      } catch (err) {
+      } catch (err: any) {
+        setError(err?.message || 'Gagal menghubungi server Apps Script. Periksa URL & izin deployment Web App.');
         setChecking(false);
       }
     };

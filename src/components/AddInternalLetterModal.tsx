@@ -2,8 +2,26 @@ import { useState, useMemo } from "react";
 import Modal from "@/components/Modal";
 import { Button } from "@/components/ui";
 import SearchableSelect from "@/components/SearchableSelect";
-import { usePoIns, useInternalLetters, useNeracaItems, useVendorDiscounts, useSaveInternalLetter, useGetNextInternalLetterNumber, useNeracaQuotations, usePurchaseOrders, useUploadFile } from "@/hooks/useData";
+import CameraUploadControls from "@/components/CameraUploadControls";
+import {
+  usePoIns,
+  useInternalLetters,
+  useNeracaItems,
+  useVendorDiscounts,
+  useSaveInternalLetter,
+  useGetNextInternalLetterNumber,
+  useNeracaQuotations,
+  usePurchaseOrders,
+  useUploadFile,
+  useDocumentSettings,
+  useUsers,
+  useSaveNotification,
+} from "@/hooks/useData";
 import { generateAndUploadPdf } from "@/lib/pdfGenerator";
+import { buildInitialVerificationState, isUserVerifierFor } from "@/lib/documentSettings";
+import { prepareUploadPayload } from "@/lib/mobile";
+import { useAuthStore } from "@/store/authStore";
+import { toast } from "@/store/toastStore";
 
 interface Props {
   isOpen: boolean;
@@ -12,16 +30,23 @@ interface Props {
 }
 
 export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: Props) {
+  const user = useAuthStore((s) => s.user);
   const { data: poIns = [] } = usePoIns();
   const { data: internalLetters = [] } = useInternalLetters();
   const { data: quotations = [] } = useNeracaQuotations();
   const { data: purchaseOrders = [] } = usePurchaseOrders();
+  const { data: users = [] } = useUsers();
+  const { settings: docSettings } = useDocumentSettings();
   const saveInternalLetter = useSaveInternalLetter();
   const getNextNumber = useGetNextInternalLetterNumber();
   const uploadFile = useUploadFile();
+  const saveNotification = useSaveNotification();
 
   const [selectedPoInId, setSelectedPoInId] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [buktiFiles, setBuktiFiles] = useState<Record<string, File | null>>({});
+
+  const isCreatorIlVerifier = isUserVerifierFor(user?.id, "internal_letter", docSettings);
 
   const usedPoInIds = useMemo(() => {
     return new Set(internalLetters.map((il) => il.po_in_id).filter(Boolean));
@@ -43,14 +68,67 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
     return Array.from(vendorMap.values());
   }, [items]);
 
+  const calculatedLetters = useMemo(() => {
+    const letters: { key: string; vendorId: string; vendorName: string; type: "Full" | "DP" | "Sisa" }[] = [];
+    uniqueVendors.forEach((vendor) => {
+      const vd = vds.find((d) => d.vendor_id === vendor.id);
+      const vItems = items.filter((i) => i.vendor_id === vendor.id);
+      let totalBeli = 0;
+      vItems.forEach((item) => {
+        totalBeli += (Number(item.harga_beli) || 0) * (Number(item.qty) || 1);
+      });
+      let totalDisc = 0;
+      if (vd) {
+        if ((vd.discount_pct || 0) > 0) totalDisc = totalBeli * ((vd.discount_pct || 0) / 100);
+        else if ((vd.discount_cash || 0) > 0) totalDisc = vd.discount_cash || 0;
+      }
+      const totalNilai = totalBeli - totalDisc;
+
+      let dpVal = 0;
+      if (vd) {
+        if (vd.dp_pct && vd.dp_pct > 0) dpVal = totalNilai * (vd.dp_pct / 100);
+        else if (vd.dp_nominal && vd.dp_nominal > 0) dpVal = vd.dp_nominal;
+      }
+
+      if (dpVal > 0) {
+        letters.push({ key: `${vendor.id}-DP`, vendorId: vendor.id, vendorName: vendor.name, type: "DP" });
+        letters.push({ key: `${vendor.id}-SISA`, vendorId: vendor.id, vendorName: vendor.name, type: "Sisa" });
+      } else {
+        letters.push({ key: `${vendor.id}-FULL`, vendorId: vendor.id, vendorName: vendor.name, type: "Full" });
+      }
+    });
+    return letters;
+  }, [uniqueVendors, vds, items]);
+
+  const missingRequiredBukti = isCreatorIlVerifier && calculatedLetters.some((l) => !buktiFiles[l.key]);
+
+  const uploadBuktiForLetter = async (file: File | null | undefined, vendorName: string, docRef: string) => {
+    if (!file) return "";
+    const prepared = await prepareUploadPayload(file);
+    const res = await uploadFile.mutateAsync({
+      ...prepared,
+      module: "Internal Letter",
+      entityName: vendorName,
+      docReference: docRef,
+    });
+    return typeof res === "string" ? res : (res as any)?.url || "";
+  };
+
   const handleGenerate = async () => {
     if (!selectedPoIn || !selectedQuotation) return;
+    if (missingRequiredBukti) {
+      toast.error("Anda adalah verifikator Internal Letter. Harap unggah bukti transfer untuk semua surat terlebih dahulu.");
+      return;
+    }
+
     setIsGenerating(true);
     try {
       const nextNumRes = await getNextNumber.mutateAsync();
       const parts = String(nextNumRes).split("/");
       let counter = parseInt(parts[0], 10);
       const suffix = parts.slice(1).join("/");
+
+      const initVerif = buildInitialVerificationState("internal_letter", user, docSettings, users);
 
       for (const vendor of uniqueVendors) {
         const ilNumber = `${counter}/${suffix}`;
@@ -80,19 +158,23 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
         const baseIlId = `IL-${Date.now()}-${vendor.id.slice(-4)}`;
 
         if (dpVal > 0) {
-          // Buat 2 IL: DP dan Sisa
-          const ilDpId = baseIlId + '-DP';
-          const ilSisaId = baseIlId + '-SISA';
-          
+          const ilDpId = baseIlId + "-DP";
+          const ilSisaId = baseIlId + "-SISA";
+
           const linkedPoOutDp = purchaseOrders.find(
             (po) => po.quotation_id === selectedQuotation.id && po.vendor_id === vendor.id && po.type === "DP"
           );
-          
           const linkedPoOutSisa = purchaseOrders.find(
             (po) => po.quotation_id === selectedQuotation.id && po.vendor_id === vendor.id && po.type === "Sisa"
           );
 
-          // 1. IL DP
+          const buktiDpUrl = isCreatorIlVerifier
+            ? await uploadBuktiForLetter(buktiFiles[`${vendor.id}-DP`], vendor.name, ilNumber)
+            : "";
+          const buktiSisaUrl = isCreatorIlVerifier
+            ? await uploadBuktiForLetter(buktiFiles[`${vendor.id}-SISA`], vendor.name, ilNumber)
+            : "";
+
           const ilDpPayload = {
             id: ilDpId,
             po_in_id: selectedPoIn.id,
@@ -109,28 +191,35 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
             franco: "-",
             jumlah_item: vItems.length,
             total_nilai: dpVal,
-            type: 'DP',
+            type: "DP",
             dokumen: "",
+            bukti_tf_url: buktiDpUrl || undefined,
+            created_by: user?.name || user?.id || "",
+            verification_status: initVerif.verification_status,
+            verifications: initVerif.verifications,
+            verified_by: initVerif.verified_by,
+            verified_date: initVerif.verified_date,
             created_date: new Date().toISOString(),
             updated_date: new Date().toISOString(),
           };
           await saveInternalLetter.mutateAsync(ilDpPayload);
 
-          const safeNumDp = String(ilNumber + ' (DP)').replace(/\//g, '_');
-          const pdfFilenameDp = `PT MPA_${safeNumDp}_${(vendor.name || '').replace(/\s+/g, '_')}.pdf`;
+          const safeNumDp = String(ilNumber + " (DP)").replace(/\//g, "_");
+          const pdfFilenameDp = `PT MPA_${safeNumDp}_${(vendor.name || "").replace(/\s+/g, "_")}.pdf`;
           generateAndUploadPdf({
-            type: 'internal_letter',
+            type: "internal_letter",
             id: ilDpId,
             filename: pdfFilenameDp,
             uploadFileMutateAsync: uploadFile.mutateAsync,
-            module: 'Internal Letter',
-            entityName: vendor.name || '',
+            module: "Internal Letter",
+            entityName: vendor.name || "",
             docReference: ilDpId,
-          }).then(pdfUrl => {
-            saveInternalLetter.mutate({ ...ilDpPayload, dokumen: pdfUrl });
-          }).catch(e => console.warn('IL DP PDF upload failed:', e));
-          
-          // 2. IL Sisa
+          })
+            .then((pdfUrl) => {
+              saveInternalLetter.mutate({ ...ilDpPayload, dokumen: pdfUrl });
+            })
+            .catch((e) => console.warn("IL DP PDF upload failed:", e));
+
           const ilSisaPayload = {
             id: ilSisaId,
             po_in_id: selectedPoIn.id,
@@ -147,32 +236,61 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
             franco: "-",
             jumlah_item: vItems.length,
             total_nilai: totalNilai - dpVal,
-            type: 'Sisa',
+            type: "Sisa",
             dp_reference_id: ilDpId,
             dokumen: "",
+            bukti_tf_url: buktiSisaUrl || undefined,
+            created_by: user?.name || user?.id || "",
+            verification_status: initVerif.verification_status,
+            verifications: initVerif.verifications,
+            verified_by: initVerif.verified_by,
+            verified_date: initVerif.verified_date,
             created_date: new Date().toISOString(),
             updated_date: new Date().toISOString(),
           };
           await saveInternalLetter.mutateAsync(ilSisaPayload);
 
-          const safeNumSisa = String(ilNumber + ' (SISA)').replace(/\//g, '_');
-          const pdfFilenameSisa = `PT MPA_${safeNumSisa}_${(vendor.name || '').replace(/\s+/g, '_')}.pdf`;
+          const safeNumSisa = String(ilNumber + " (SISA)").replace(/\//g, "_");
+          const pdfFilenameSisa = `PT MPA_${safeNumSisa}_${(vendor.name || "").replace(/\s+/g, "_")}.pdf`;
           generateAndUploadPdf({
-            type: 'internal_letter',
+            type: "internal_letter",
             id: ilSisaId,
             filename: pdfFilenameSisa,
             uploadFileMutateAsync: uploadFile.mutateAsync,
-            module: 'Internal Letter',
-            entityName: vendor.name || '',
+            module: "Internal Letter",
+            entityName: vendor.name || "",
             docReference: ilSisaId,
-          }).then(pdfUrl => {
-            saveInternalLetter.mutate({ ...ilSisaPayload, dokumen: pdfUrl });
-          }).catch(e => console.warn('IL Sisa PDF upload failed:', e));
+          })
+            .then((pdfUrl) => {
+              saveInternalLetter.mutate({ ...ilSisaPayload, dokumen: pdfUrl });
+            })
+            .catch((e) => console.warn("IL Sisa PDF upload failed:", e));
+
+          if (initVerif.notifyUserIds.length > 0) {
+            try {
+              await saveNotification.mutateAsync({
+                id: `${Date.now()}-${counter}`,
+                from_user_id: user?.id || "system",
+                from_user_name: user?.name || "System",
+                to_user_id: initVerif.notifyUserIds.join(","),
+                type: "verification_request",
+                ref_type: "internal_letter",
+                ref_id: ilDpId,
+                ref_number: ilNumber,
+                message: `${user?.name || "Verifikator"} membuat Internal Letter ${ilNumber} dan menunggu verifikasi lanjutan`,
+                is_read: false,
+                created_date: new Date().toISOString(),
+              });
+            } catch { /* ignore */ }
+          }
         } else {
-          // Buat 1 IL Full
           const linkedPoOut = purchaseOrders.find(
             (po) => po.quotation_id === selectedQuotation.id && po.vendor_id === vendor.id && (po.type === "Full" || !po.type)
           );
+
+          const buktiFullUrl = isCreatorIlVerifier
+            ? await uploadBuktiForLetter(buktiFiles[`${vendor.id}-FULL`], vendor.name, ilNumber)
+            : "";
 
           const ilFullPayload = {
             id: baseIlId,
@@ -190,26 +308,52 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
             franco: "-",
             jumlah_item: vItems.length,
             total_nilai: totalNilai,
-            type: 'Full',
+            type: "Full",
             dokumen: "",
+            bukti_tf_url: buktiFullUrl || undefined,
+            created_by: user?.name || user?.id || "",
+            verification_status: initVerif.verification_status,
+            verifications: initVerif.verifications,
+            verified_by: initVerif.verified_by,
+            verified_date: initVerif.verified_date,
             created_date: new Date().toISOString(),
             updated_date: new Date().toISOString(),
           };
           await saveInternalLetter.mutateAsync(ilFullPayload);
 
-          const safeNumFull = String(ilNumber).replace(/\//g, '_');
-          const pdfFilenameFull = `PT MPA_${safeNumFull}_${(vendor.name || '').replace(/\s+/g, '_')}.pdf`;
+          if (initVerif.notifyUserIds.length > 0) {
+            try {
+              await saveNotification.mutateAsync({
+                id: `${Date.now()}-${counter}`,
+                from_user_id: user?.id || "system",
+                from_user_name: user?.name || "System",
+                to_user_id: initVerif.notifyUserIds.join(","),
+                type: "verification_request",
+                ref_type: "internal_letter",
+                ref_id: baseIlId,
+                ref_number: ilNumber,
+                message: `${user?.name || "Verifikator"} membuat Internal Letter ${ilNumber} dan menunggu verifikasi lanjutan`,
+                is_read: false,
+                created_date: new Date().toISOString(),
+              });
+            } catch { /* ignore */ }
+          }
+
+          const safeNumFull = String(ilNumber).replace(/\//g, "_");
+          const pdfFilenameFull = `PT MPA_${safeNumFull}_${(vendor.name || "").replace(/\s+/g, "_")}.pdf`;
           generateAndUploadPdf({
-            type: 'internal_letter',
+            type: "internal_letter",
             id: baseIlId,
             filename: pdfFilenameFull,
             uploadFileMutateAsync: uploadFile.mutateAsync,
-            module: 'Internal Letter',
-            entityName: vendor.name || '',
+            module: "Internal Letter",
+            entityName: vendor.name || "",
             docReference: baseIlId,
-          }).then(pdfUrl => {
-            saveInternalLetter.mutate({ ...ilFullPayload, dokumen: pdfUrl });
-          }).catch(e => console.warn('IL Full PDF upload failed:', e));
+          })
+            .then((pdfUrl) => {
+              saveInternalLetter.mutate({ ...ilFullPayload, dokumen: pdfUrl });
+            })
+            .catch((e) => console.warn("IL Full PDF upload failed:", e));
         }
       }
 
@@ -223,41 +367,9 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
     }
   };
 
-  const calculatedLetters = useMemo(() => {
-    const letters: { vendorName: string; type: string; }[] = [];
-    uniqueVendors.forEach((vendor) => {
-      const vd = vds.find((d) => d.vendor_id === vendor.id);
-      
-      const vItems = items.filter((i) => i.vendor_id === vendor.id);
-      let totalBeli = 0;
-      vItems.forEach((item) => {
-        totalBeli += (Number(item.harga_beli) || 0) * (Number(item.qty) || 1);
-      });
-      let totalDisc = 0;
-      if (vd) {
-        if ((vd.discount_pct || 0) > 0) totalDisc = totalBeli * ((vd.discount_pct || 0) / 100);
-        else if ((vd.discount_cash || 0) > 0) totalDisc = vd.discount_cash || 0;
-      }
-      const totalNilai = totalBeli - totalDisc;
-
-      let dpVal = 0;
-      if (vd) {
-        if (vd.dp_pct && vd.dp_pct > 0) dpVal = totalNilai * (vd.dp_pct / 100);
-        else if (vd.dp_nominal && vd.dp_nominal > 0) dpVal = vd.dp_nominal;
-      }
-      
-      if (dpVal > 0) {
-        letters.push({ vendorName: vendor.name, type: 'DP' });
-        letters.push({ vendorName: vendor.name, type: 'Sisa' });
-      } else {
-        letters.push({ vendorName: vendor.name, type: 'Full' });
-      }
-    });
-    return letters;
-  }, [uniqueVendors, vds, items]);
-
   const handleClose = () => {
     setSelectedPoInId("");
+    setBuktiFiles({});
     onClose();
   };
 
@@ -273,26 +385,55 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
               const isUsed = usedPoInIds.has(p.id);
               return {
                 value: p.id,
-                label: `${p.po_in_number || p.id} - ${p.customer_name}${isUsed ? ' (Sudah dibuat)' : ''}`,
+                label: `${p.po_in_number || p.id} - ${p.customer_name}${isUsed ? " (Sudah dibuat)" : ""}`,
                 disabled: isUsed,
               };
             })}
             value={selectedPoInId}
-            onChange={setSelectedPoInId}
+            onChange={(val) => {
+              setSelectedPoInId(val);
+              setBuktiFiles({});
+            }}
             placeholder="-- Pilih PO In --"
           />
         </div>
 
         {selectedPoIn && calculatedLetters.length > 0 && (
-          <div className="bg-blue-50 border border-blue-100 rounded-lg p-3">
-            <p className="text-xs font-semibold text-blue-800 mb-1">
-              Akan dibuat {calculatedLetters.length} Internal Letter untuk:
-            </p>
-            <ul className="list-disc list-inside text-xs text-blue-700 space-y-0.5">
-              {calculatedLetters.map((l, idx) => (
-                <li key={idx}>{l.vendorName} {l.type !== 'Full' ? `(${l.type})` : ''}</li>
-              ))}
-            </ul>
+          <div className="space-y-3">
+            <div className="bg-blue-50 border border-blue-100 rounded-lg p-3">
+              <p className="text-xs font-semibold text-blue-800 mb-1">
+                Akan dibuat {calculatedLetters.length} Internal Letter untuk:
+              </p>
+              <ul className="list-disc list-inside text-xs text-blue-700 space-y-0.5">
+                {calculatedLetters.map((l) => (
+                  <li key={l.key}>
+                    {l.vendorName} {l.type !== "Full" ? `(${l.type})` : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {isCreatorIlVerifier && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 space-y-3">
+                <p className="text-xs font-semibold text-emerald-800">
+                  Anda terdaftar sebagai verifikator Internal Letter. Unggah Bukti Transfer agar surat otomatis terverifikasi:
+                </p>
+                {calculatedLetters.map((l) => (
+                  <div key={l.key} className="bg-white rounded-lg p-2.5 border border-emerald-100 space-y-1.5">
+                    <label className="block text-xs font-medium text-gray-800">
+                      Bukti Transfer — {l.vendorName} {l.type !== "Full" ? `(${l.type})` : ""} <span className="text-red-500">*</span>
+                    </label>
+                    <CameraUploadControls
+                      compact
+                      accept="image/*,.pdf"
+                      fileName={buktiFiles[l.key]?.name || null}
+                      onFileSelect={(file) => setBuktiFiles((prev) => ({ ...prev, [l.key]: file }))}
+                      onClear={() => setBuktiFiles((prev) => ({ ...prev, [l.key]: null }))}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -304,7 +445,11 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
           <Button variant="secondary" onClick={handleClose}>
             Batal
           </Button>
-          <Button onClick={handleGenerate} loading={isGenerating} disabled={!selectedPoInId || uniqueVendors.length === 0}>
+          <Button
+            onClick={handleGenerate}
+            loading={isGenerating}
+            disabled={!selectedPoInId || uniqueVendors.length === 0 || missingRequiredBukti}
+          >
             Buat Internal Letter
           </Button>
         </div>

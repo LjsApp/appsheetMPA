@@ -21,13 +21,16 @@ import {
   ShoppingBag,
   CookingPot,
   DatabaseZap,
+  SlidersHorizontal,
   X
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useAuthStore } from '@/store/authStore';
-import { useRoles, useNotifications, fetchApi } from '@/hooks/useData';
+import { useRoles, useUsers, useNotifications, useDocumentSettings, fetchApi } from '@/hooks/useData';
+import { isUserAnyVerifier } from '@/lib/documentSettings';
 import { unregisterAndroidPushToken } from '@/lib/mobile';
+import { toast } from '@/store/toastStore';
 import NotificationBell from '@/components/NotificationBell';
 import Toaster from '@/components/Toaster';
 
@@ -88,41 +91,77 @@ export default function MainLayout() {
   const navigate = useNavigate();
   const { user, logout } = useAuthStore();
   const { data: roles = [] } = useRoles();
+  const { data: users = [] } = useUsers();
   const { data: notifications = [] } = useNotifications();
+  const { settings: docSettings, isLoading: loadingDocSettings } = useDocumentSettings();
   const [initLoading, setInitLoading] = useState(false);
 
+  const isSuperAdmin = useMemo(() => {
+    if (!user) return false;
+    if (user.id === 'USR-SUPERADMIN') return true;
+    const role = roles.find(r => r.id === user.role_id);
+    if (!role) return !!user.is_super_admin;
+    return role.id === 'ROLE-SUPERADMIN' || role.is_super_admin === true || role.is_super_admin === 'TRUE' || role.is_super_admin === 'true';
+  }, [user, roles]);
+
+  const isVerifier = useMemo(
+    () => isUserAnyVerifier(user?.id, docSettings),
+    [user?.id, docSettings]
+  );
+
+  // Force logout if current user or their role is Inactive
+  useEffect(() => {
+    if (!user || isSuperAdmin) return;
+    const currentUserRecord = users.find(u => u.id === user.id);
+    if (currentUserRecord && String(currentUserRecord.status || 'Active').toLowerCase() === 'inactive') {
+      void unregisterAndroidPushToken();
+      logout();
+      toast.error('Akun Anda tidak aktif.');
+      navigate('/login', { replace: true });
+      return;
+    }
+    const currentRole = roles.find(r => r.id === (currentUserRecord?.role_id || user.role_id));
+    if (currentRole && String(currentRole.status || 'Active').toLowerCase() === 'inactive') {
+      void unregisterAndroidPushToken();
+      logout();
+      toast.error('Role Anda sedang tidak aktif.');
+      navigate('/login', { replace: true });
+    }
+  }, [user, users, roles, isSuperAdmin, logout, navigate]);
+
   const unreadVerifCount = useMemo(() => {
+    if (!isVerifier) return 0;
     return notifications.filter((n) => {
       const isUnread = n.is_read === false || n.is_read === 'FALSE' || n.is_read === 'false';
       if (!isUnread || n.type !== 'verification_request') return false;
-      if (n.to_user_id === 'pimpinan') {
-        return user?.role_name?.toLowerCase() === 'pimpinan' || user?.is_super_admin;
-      }
-      return n.to_user_id === user?.id;
+      if (n.to_user_id === 'pimpinan') return false;
+      const targets = String(n.to_user_id || '').split(',').map(s => s.trim());
+      return Boolean(user?.id && targets.includes(user.id));
     }).length;
-  }, [notifications, user]);
+  }, [notifications, user?.id, isVerifier]);
 
   // Compute allowed paths for current user
   const allowedPaths = useMemo(() => {
     if (!user) return [];
+    if (isSuperAdmin) return null; // null = all allowed
     const role = roles.find(r => r.id === user.role_id);
     if (!role) return [];
-    if (role.is_super_admin) return null; // null = all allowed
-    try { return JSON.parse(role.permissions || '[]') as string[]; } catch { return []; }
-  }, [user, roles]);
+    try {
+      const parsed = JSON.parse(role.permissions || '[]') as string[];
+      return parsed.filter(p => p !== '/settings/users' && p !== '/settings/roles' && p !== '/settings/documents');
+    } catch {
+      return [];
+    }
+  }, [user, roles, isSuperAdmin]);
 
   const canAccess = (path: string) => {
     if (!user) return false;
-    if (user.is_super_admin) return true; // super admin
+    if (path === '/verifikasi') return isVerifier;
+    if (path === '/settings/users' || path === '/settings/roles' || path === '/settings/documents') return isSuperAdmin;
+    if (isSuperAdmin) return true; // super admin
     if (allowedPaths === null || allowedPaths.includes(path)) return true;
     return false;
   };
-
-  const isSuperAdmin = useMemo(() => {
-    if (!user) return false;
-    const role = roles.find(r => r.id === user.role_id);
-    return !!role?.is_super_admin;
-  }, [user, roles]);
 
   const handleLogout = () => {
     void unregisterAndroidPushToken();
@@ -132,12 +171,23 @@ export default function MainLayout() {
 
   // Enforce path access
   useEffect(() => {
+    if (loadingDocSettings) return;
+    if (location.pathname === '/verifikasi' || location.pathname.startsWith('/verifikasi/')) {
+      if (!isVerifier) {
+        navigate(allowedPaths && allowedPaths.length > 0 ? allowedPaths[0] : '/', { replace: true });
+      }
+      return;
+    }
+
     if (allowedPaths === null || roles.length === 0) return; // Still loading or super admin
     
-    // Protect settings area
-    const isSettings = location.pathname.startsWith('/settings');
-    if (isSettings && !isSuperAdmin) {
-      navigate('/', { replace: true });
+    // Protect Super Admin-only settings pages
+    const isAdminOnlyPage =
+      location.pathname.startsWith('/settings/users') ||
+      location.pathname.startsWith('/settings/roles') ||
+      location.pathname.startsWith('/settings/documents');
+    if (isAdminOnlyPage && !isSuperAdmin) {
+      navigate(allowedPaths[0] || '/', { replace: true });
       return;
     }
 
@@ -154,7 +204,7 @@ export default function MainLayout() {
         if (location.pathname !== '/') navigate('/', { replace: true });
       }
     }
-  }, [location.pathname, allowedPaths, roles, isSuperAdmin, navigate]);
+  }, [location.pathname, allowedPaths, roles, isSuperAdmin, isVerifier, loadingDocSettings, navigate]);
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -412,6 +462,18 @@ export default function MainLayout() {
               >
                 <Shield className={cn("w-5 h-5 flex-shrink-0", location.pathname === '/settings/roles' ? "text-blue-600" : "text-gray-400")} />
                 {showLabels && <span>Role & Akses</span>}
+              </Link>
+              <Link
+                to="/settings/documents"
+                className={cn(
+                  "flex items-center rounded-md text-sm font-medium transition-colors w-full",
+                  showLabels ? "gap-3 px-3 py-2" : "justify-center p-2.5",
+                  location.pathname === '/settings/documents' ? "bg-blue-50 text-blue-700" : "text-gray-700 hover:bg-gray-100 hover:text-gray-900"
+                )}
+                title={showLabels ? undefined : "Pengaturan Dokumen"}
+              >
+                <SlidersHorizontal className={cn("w-5 h-5 flex-shrink-0", location.pathname === '/settings/documents' ? "text-blue-600" : "text-gray-400")} />
+                {showLabels && <span>Pengaturan Dokumen</span>}
               </Link>
             </>
           )}

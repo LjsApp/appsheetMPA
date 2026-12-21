@@ -84,6 +84,23 @@ function sendPushNotificationForRecord_(notif) {
   var allTokens = getRecords('push_tokens') || [];
   if (allTokens.length === 0) return;
 
+  var targetUserIds = [];
+  if (notif.to_user_id && notif.to_user_id !== 'pimpinan') {
+    var rawTo = String(notif.to_user_id);
+    if (rawTo.indexOf('[') === 0) {
+      try {
+        var parsedIds = JSON.parse(rawTo);
+        if (Array.isArray(parsedIds)) targetUserIds = parsedIds.map(String);
+      } catch (e) {
+        targetUserIds = [rawTo];
+      }
+    } else if (rawTo.indexOf(',') !== -1) {
+      targetUserIds = rawTo.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+    } else {
+      targetUserIds = [rawTo];
+    }
+  }
+
   var targetTokens = [];
   var seen = {};
   allTokens.forEach(function(row) {
@@ -94,7 +111,7 @@ function sendPushNotificationForRecord_(notif) {
       var isSuper = row.is_super_admin === true || row.is_super_admin === 'TRUE' || row.is_super_admin === 'true';
       matches = roleLower === 'pimpinan' || isSuper;
     } else {
-      matches = row.user_id === notif.to_user_id;
+      matches = targetUserIds.indexOf(String(row.user_id)) !== -1;
     }
     if (matches && !seen[row.token]) {
       seen[row.token] = true;

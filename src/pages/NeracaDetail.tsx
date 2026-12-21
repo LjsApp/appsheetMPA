@@ -7,7 +7,7 @@ import Modal from '@/components/Modal';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import type { NeracaDetail as NeracaDetailType, NeracaItem } from '@/types';
 import { useForm, Controller } from 'react-hook-form';
-import { 
+import {
   DEFAULT_DETAIL, calcBaseHargaJual,
   getOngkirVK, getOngkirKC, getDifficultyValue
 } from '@/lib/neracaUtils';
@@ -25,9 +25,9 @@ const VK_GROUPS = ['A', 'B', 'C', 'D', 'E'] as const;
 const KC_GROUPS = ['X', 'Y', 'Z'] as const;
 const DIFFICULTIES = ['Easy', 'Medium', 'Hard', 'Rare'] as const;
 const DELIVERY_TIMES = [
-  '1-2 Minggu','2-3 Minggu','3-4 Minggu','4-5 Minggu','5-6 Minggu',
-  '6-7 Minggu','7-8 Minggu','8-9 Minggu','9-10 Minggu','10-11 Minggu',
-  '11-12 Minggu','12-13 Minggu','13-14 Minggu','14-15 Minggu','15-16 Minggu','16-17 Minggu',
+  '1-2 Minggu', '2-3 Minggu', '3-4 Minggu', '4-5 Minggu', '5-6 Minggu',
+  '6-7 Minggu', '7-8 Minggu', '8-9 Minggu', '9-10 Minggu', '10-11 Minggu',
+  '11-12 Minggu', '12-13 Minggu', '13-14 Minggu', '14-15 Minggu', '15-16 Minggu', '16-17 Minggu',
 ];
 
 function fmt(n: number) {
@@ -131,7 +131,7 @@ export default function NeracaDetail() {
   // --- Vendor Discount Modal ---
   const { data: vendorDiscounts = [] } = useVendorDiscounts(neracaId!);
   const [vendorDiscountModalId, setVendorDiscountModalId] = useState<string | null>(null);
-  const [vdForm, setVdForm] = useState<{pct: number | '', cash: number | '', dpPct: number | '', dpCash: number | '', ppnPct: number | ''}>({ pct: '', cash: '', dpPct: '', dpCash: '', ppnPct: '' });
+  const [vdForm, setVdForm] = useState<{ pct: number | '', cash: number | '', dpPct: number | '', dpCash: number | '', ppnPct: number | '' }>({ pct: '', cash: '', dpPct: '', dpCash: '', ppnPct: '' });
 
 
   const activeVendors = useMemo(() => {
@@ -147,8 +147,8 @@ export default function NeracaDetail() {
   const handleOpenVdModal = (vendorId: string) => {
     const existing = (vendorDiscounts || []).find(d => d.vendor_id === vendorId);
     if (existing) {
-      setVdForm({ 
-        pct: existing.discount_pct || '', 
+      setVdForm({
+        pct: existing.discount_pct || '',
         cash: existing.discount_cash || '',
         dpPct: existing.dp_pct || '',
         dpCash: existing.dp_nominal || '',
@@ -168,7 +168,7 @@ export default function NeracaDetail() {
     if (!vendorDiscountModalId) return;
     const vendor = vendors.find(v => v.id === vendorDiscountModalId);
     const existing = (vendorDiscounts || []).find(d => d.vendor_id === vendorDiscountModalId);
-    
+
     const payload = {
       id: existing ? existing.id : `VD-${Date.now()}`,
       neraca_id: neracaId!,
@@ -181,7 +181,7 @@ export default function NeracaDetail() {
       ppn_pct: Number(vdForm.ppnPct) || 0,
       updated_date: new Date().toISOString().split('T')[0]
     };
-    
+
     await saveVd.mutateAsync(payload);
     setVendorDiscountModalId(null);
   };
@@ -198,7 +198,7 @@ export default function NeracaDetail() {
     if (deleteModal.type === 'item') {
       deleteItem.mutate({ id: deleteModal.id, neraca_id: neracaId! }, { onSuccess: () => setDeleteModal(prev => ({ ...prev, isOpen: false })) });
     } else if (deleteModal.type === 'vd') {
-      deleteVd.mutate({ id: deleteModal.id, neraca_id: neracaId! }, { 
+      deleteVd.mutate({ id: deleteModal.id, neraca_id: neracaId! }, {
         onSuccess: () => {
           setDeleteModal(prev => ({ ...prev, isOpen: false }));
           setVendorDiscountModalId(null);
@@ -242,7 +242,7 @@ export default function NeracaDetail() {
     const baseJualTotal = items.reduce((sum, item) => sum + calcBaseHargaJual(item, items, detail), 0);
     const totalUnCost = baseJualTotal * (unCostPct / 100);
     const unCostPerItem = items.length > 0 ? totalUnCost / items.length : 0;
-    
+
     return items.map(item => {
       const baseHj = calcBaseHargaJual(item, items, detail);
       return {
@@ -286,11 +286,10 @@ export default function NeracaDetail() {
                 <button
                   key={n.id}
                   onClick={() => navigate(`/neraca/${neraca.inquiry_id}/${n.id}`)}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all border ${
-                    n.id === neracaId
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                      : 'bg-white text-gray-600 border-gray-200 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all border ${n.id === neracaId
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-white text-gray-600 border-gray-200 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50'
+                    }`}
                 >
                   {n.name || 'Neraca'}
                 </button>
@@ -644,19 +643,19 @@ export default function NeracaDetail() {
               </select>
             </FormField>
             <FormField label="Qty" required error={errors.qty?.message}>
-              <Controller name="qty" control={control} rules={{ required: 'Wajib' }} render={({field}) => (
+              <Controller name="qty" control={control} rules={{ required: 'Wajib' }} render={({ field }) => (
                 <ThousandInput value={field.value} onChange={field.onChange} className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100" />
               )} />
             </FormField>
             <FormField label="Harga Beli" required error={errors.harga_beli?.message}>
-              <Controller name="harga_beli" control={control} rules={{ required: 'Wajib' }} render={({field}) => (
+              <Controller name="harga_beli" control={control} rules={{ required: 'Wajib' }} render={({ field }) => (
                 <ThousandInput value={field.value} onChange={field.onChange} className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100" />
               )} />
             </FormField>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormField label="Berat (kg)">
-              <Controller name="berat" control={control} render={({field}) => (
+              <Controller name="berat" control={control} render={({ field }) => (
                 <ThousandInput isFloat value={field.value} onChange={field.onChange} className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100" />
               )} />
             </FormField>
@@ -678,7 +677,7 @@ export default function NeracaDetail() {
         {viewingItem && (() => {
           const hb = Number(viewingItem.harga_beli) || 0;
           const qty = Number(viewingItem.qty) || 1;
-          
+
           const hbDiskon = hb;
 
           const sameVK = items.filter(i => i.category_vk === viewingItem.category_vk).length || 1;
@@ -691,13 +690,13 @@ export default function NeracaDetail() {
           const difficultyPerItem = (hbDiskon * (difficultyPct / 100)) / sameDiff;
 
           const hjSatuan = hbDiskon + ongkirVKPerItem + ongkirKCPerItem + difficultyPerItem;
-          
+
           // uncost
           const unCostPct = Number(detail.un_cost) || 0;
           const baseJualTotal = items.reduce((sum, item) => sum + calcBaseHargaJual(item, items, detail), 0);
           const totalUnCost = baseJualTotal * (unCostPct / 100);
           const unCostPerItem = items.length > 0 ? totalUnCost / items.length : 0;
-          
+
           const finalHjSatuan = hjSatuan + unCostPerItem;
           const finalHjTotal = finalHjSatuan * qty;
 
@@ -743,19 +742,19 @@ export default function NeracaDetail() {
                     <span>Un Cost Tambahan (Alokasi Rata)</span>
                     <span className="font-medium text-gray-900">+ Rp {fmt(unCostPerItem)}</span>
                   </div>
-                  
+
                   <div className="border-t border-gray-100 pt-3 flex justify-between items-center font-semibold text-gray-800">
                     <span>Harga Jual Satuan Final</span>
                     <span className="text-blue-700">Rp {fmt(finalHjSatuan)}</span>
                   </div>
-                  
+
                   <div className="border-t border-dashed border-gray-200 mt-3 pt-3 flex justify-between items-center text-base font-bold text-gray-900">
                     <span>Total Harga Jual ({qty} unit)</span>
                     <span className="text-blue-700">Rp {fmt(finalHjTotal)}</span>
                   </div>
                 </div>
               </div>
-              
+
               <div className="flex justify-end pt-2">
                 <Button variant="secondary" onClick={() => setViewingItem(null)}>Tutup</Button>
               </div>
@@ -769,7 +768,7 @@ export default function NeracaDetail() {
         {vendorDiscountModalId && (() => {
           const vItems = calculatedItems.filter(i => i.vendor_id === vendorDiscountModalId);
           const totalBeli = vItems.reduce((s, i) => s + ((Number(i.harga_beli) || 0) * (Number(i.qty) || 1)), 0);
-          
+
           let totalDiscVal = 0;
           if (vdFormType === 'pct' && Number(vdForm.pct) > 0) {
             totalDiscVal = totalBeli * (Number(vdForm.pct) / 100);
@@ -794,7 +793,7 @@ export default function NeracaDetail() {
                     <tbody className="divide-y divide-gray-100">
                       {vItems.map((i, idx) => {
                         const totalBeliRow = (Number(i.harga_beli) || 0) * (Number(i.qty) || 1);
-                        
+
                         let discRow = 0;
                         if (vdFormType === 'pct' && Number(vdForm.pct) > 0) {
                           discRow = totalBeliRow * (Number(vdForm.pct) / 100);

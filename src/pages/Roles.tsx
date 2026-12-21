@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PageHeader, Button } from '@/components/ui';
-import { useRoles, useSaveRole, useDeleteRole } from '@/hooks/useData';
-import { Loader2, Plus, Pencil, Trash2, Shield, X, CheckSquare, Square } from 'lucide-react';
+import { useRoles, useSaveRole } from '@/hooks/useData';
+import { Loader2, Plus, Pencil, Shield, X, CheckSquare, Square } from 'lucide-react';
 import type { Role } from '@/types';
 import { toast } from '@/store/toastStore';
 
@@ -23,73 +23,90 @@ const ALL_PAGES = [
   { label: 'Manajemen Perusahaan', path: '/settings/company' },
   { label: 'Manajemen Pegawai', path: '/settings/users' },
   { label: 'Hak Akses / Role', path: '/settings/roles' },
+  { label: 'Pengaturan Dokumen', path: '/settings/documents' },
 ];
+
+const SUPER_ADMIN_ONLY_PATHS = ['/settings/users', '/settings/roles', '/settings/documents'];
+const SELECTABLE_PAGES = ALL_PAGES.filter(p => !SUPER_ADMIN_ONLY_PATHS.includes(p.path));
+
+const isTruthyFlag = (val: unknown) => val === true || val === 'TRUE' || val === 'true';
+const isRoleSuperAdmin = (role?: Partial<Role> | null) =>
+  Boolean(role && (role.id === 'ROLE-SUPERADMIN' || isTruthyFlag(role.is_super_admin)));
 
 export default function Roles() {
   const { data: roles = [], isLoading } = useRoles();
   const saveRole = useSaveRole();
-  const deleteRole = useDeleteRole();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<Partial<Role> | null>(null);
   const [roleName, setRoleName] = useState('');
-  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [status, setStatus] = useState<'Active' | 'Inactive'>('Active');
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+
+  const isEditingSuperAdmin = isRoleSuperAdmin(editingRole);
 
   const openNew = () => {
     setEditingRole(null);
     setRoleName('');
-    setIsSuperAdmin(false);
+    setStatus('Active');
     setSelectedPaths([]);
     setIsModalOpen(true);
   };
 
   const openEdit = (role: Role) => {
+    const superAdmin = isRoleSuperAdmin(role);
     setEditingRole(role);
     setRoleName(role.role_name);
-    setIsSuperAdmin(!!role.is_super_admin);
-    try {
-      setSelectedPaths(JSON.parse(role.permissions || '[]'));
-    } catch {
-      setSelectedPaths([]);
+    setStatus(superAdmin ? 'Active' : (role.status === 'Inactive' ? 'Inactive' : 'Active'));
+    if (superAdmin) {
+      setSelectedPaths(ALL_PAGES.map(p => p.path));
+    } else {
+      try {
+        const parsed = JSON.parse(role.permissions || '[]');
+        setSelectedPaths(
+          Array.isArray(parsed)
+            ? parsed.filter((p: string) => !SUPER_ADMIN_ONLY_PATHS.includes(p))
+            : []
+        );
+      } catch {
+        setSelectedPaths([]);
+      }
     }
     setIsModalOpen(true);
   };
 
   const togglePath = (path: string) => {
+    if (isEditingSuperAdmin) return;
     setSelectedPaths(prev =>
       prev.includes(path) ? prev.filter(p => p !== path) : [...prev, path]
     );
   };
 
   const handleSave = async () => {
-    if (!roleName.trim()) return;
+    if (!roleName.trim()) {
+      toast.error('Nama role wajib diisi');
+      return;
+    }
     setIsSaving(true);
     try {
+      const cleanPaths = selectedPaths.filter(p => !SUPER_ADMIN_ONLY_PATHS.includes(p));
       const payload: Partial<Role> = {
         ...(editingRole?.id ? { id: editingRole.id } : { id: `ROLE-${Date.now()}`, created_date: new Date().toISOString() }),
         role_name: roleName.trim(),
-        is_super_admin: isSuperAdmin,
-        permissions: isSuperAdmin ? JSON.stringify(ALL_PAGES.map(p => p.path)) : JSON.stringify(selectedPaths),
+        is_super_admin: isEditingSuperAdmin,
+        status: isEditingSuperAdmin ? 'Active' : status,
+        permissions: isEditingSuperAdmin
+          ? JSON.stringify(ALL_PAGES.map(p => p.path))
+          : JSON.stringify(cleanPaths),
       };
       await saveRole.mutateAsync(payload);
       setIsModalOpen(false);
       toast.success(editingRole ? 'Role berhasil diperbarui' : 'Role berhasil ditambahkan');
-    } catch {
-      toast.error('Gagal menyimpan role');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal menyimpan role');
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    if (!confirm('Hapus role ini?')) return;
-    try {
-      await deleteRole.mutateAsync(id);
-      toast.success('Role berhasil dihapus');
-    } catch {
-      toast.error('Gagal menghapus role');
     }
   };
 
@@ -122,34 +139,45 @@ export default function Roles() {
               <tr>
                 <th className="px-6 py-4 text-xs uppercase tracking-wide">Nama Role</th>
                 <th className="px-6 py-4 text-xs uppercase tracking-wide">Tipe</th>
+                <th className="px-6 py-4 text-xs uppercase tracking-wide">Status</th>
                 <th className="px-6 py-4 text-xs uppercase tracking-wide">Hak Akses</th>
                 <th className="px-6 py-4 text-right text-xs uppercase tracking-wide">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {roles.map(role => {
+                const superAdmin = isRoleSuperAdmin(role);
+                const displayStatus = superAdmin ? 'Active' : (role.status || 'Active');
                 let perms: string[] = [];
                 try { perms = JSON.parse(role.permissions || '[]'); } catch {}
+                const visiblePerms = perms.filter(p => !SUPER_ADMIN_ONLY_PATHS.includes(p));
                 return (
                   <tr key={role.id} className="hover:bg-gray-50/50">
-                    <td className="px-6 py-4 font-semibold text-gray-900 flex items-center gap-2">
-                      <Shield className="w-4 h-4 text-blue-500" />
-                      {role.role_name}
+                    <td className="px-6 py-4 font-semibold text-gray-900">
+                      <div className="flex items-center gap-2">
+                        <Shield className="w-4 h-4 text-blue-500 shrink-0" />
+                        <span>{role.role_name}</span>
+                      </div>
                     </td>
                     <td className="px-6 py-4">
-                      {role.is_super_admin ? (
+                      {superAdmin ? (
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">Super Admin</span>
                       ) : (
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Terbatas</span>
                       )}
                     </td>
                     <td className="px-6 py-4">
-                      {role.is_super_admin ? (
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${displayStatus === 'Active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+                        {displayStatus}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4">
+                      {superAdmin ? (
                         <span className="text-xs text-gray-500 italic">Semua halaman</span>
                       ) : (
                         <div className="flex flex-wrap gap-1">
-                          {perms.map(p => {
-                            const page = ALL_PAGES.find(pg => pg.path === p);
+                          {visiblePerms.map(p => {
+                            const page = SELECTABLE_PAGES.find(pg => pg.path === p);
                             return (
                               <span key={p} className="px-1.5 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">
                                 {page?.label || p}
@@ -161,11 +189,8 @@ export default function Roles() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <button onClick={() => openEdit(role)} className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded">
+                        <button onClick={() => openEdit(role)} className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded" title="Edit Role">
                           <Pencil className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => handleDelete(role.id)} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded">
-                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </td>
@@ -200,41 +225,67 @@ export default function Roles() {
               </div>
 
               <div>
-                <label className="flex items-center gap-3 p-3 border rounded-lg cursor-pointer hover:bg-amber-50 hover:border-amber-300 transition-colors">
-                  <input
-                    type="checkbox"
-                    checked={isSuperAdmin}
-                    onChange={e => setIsSuperAdmin(e.target.checked)}
-                    className="w-4 h-4 text-amber-600 rounded"
-                  />
-                  <div>
-                    <div className="text-sm font-medium text-gray-900">Super Admin (akses penuh)</div>
-                    <div className="text-xs text-gray-500">Dapat mengakses semua halaman tanpa pembatasan</div>
-                  </div>
+                <label className="block text-xs font-medium text-gray-700 mb-1.5">
+                  Status {isEditingSuperAdmin && <span className="text-gray-400 font-normal">(Super Admin selalu Active)</span>}
                 </label>
+                <select
+                  value={isEditingSuperAdmin ? 'Active' : status}
+                  onChange={e => setStatus(e.target.value as 'Active' | 'Inactive')}
+                  disabled={isEditingSuperAdmin}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400 bg-white disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed"
+                >
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                </select>
               </div>
 
-              {!isSuperAdmin && (
+              {isEditingSuperAdmin && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-2">Pilih Akses Halaman</label>
-                  <div className="space-y-1 border border-gray-200 rounded-lg p-3 max-h-64 overflow-y-auto">
-                    {ALL_PAGES.map(page => {
-                      const checked = selectedPaths.includes(page.path);
-                      return (
-                        <label key={page.path} className="flex items-center gap-3 py-1.5 px-2 rounded hover:bg-gray-50 cursor-pointer">
-                          {checked ? (
-                            <CheckSquare className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                          ) : (
-                            <Square className="w-4 h-4 text-gray-300 flex-shrink-0" />
-                          )}
-                          <input type="checkbox" className="hidden" checked={checked} onChange={() => togglePath(page.path)} />
-                          <span className="text-sm text-gray-700">{page.label}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
+                  <label className="flex items-center gap-3 p-3 border rounded-lg bg-gray-50 cursor-not-allowed opacity-75">
+                    <input
+                      type="checkbox"
+                      checked
+                      disabled
+                      className="w-4 h-4 text-amber-600 rounded cursor-not-allowed"
+                    />
+                    <div>
+                      <div className="text-sm font-medium text-gray-900">Super Admin (akses penuh)</div>
+                      <div className="text-xs text-gray-500">Dapat mengakses semua halaman tanpa pembatasan</div>
+                    </div>
+                  </label>
                 </div>
               )}
+
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-2">
+                  {isEditingSuperAdmin ? 'Hak Akses Halaman (Penuh - Terkunci)' : 'Pilih Akses Halaman'}
+                </label>
+                <div className={`space-y-1 border border-gray-200 rounded-lg p-3 max-h-64 overflow-y-auto ${isEditingSuperAdmin ? 'bg-gray-50 opacity-75' : ''}`}>
+                  {(isEditingSuperAdmin ? ALL_PAGES : SELECTABLE_PAGES).map(page => {
+                    const checked = isEditingSuperAdmin ? true : selectedPaths.includes(page.path);
+                    return (
+                      <label
+                        key={page.path}
+                        className={`flex items-center gap-3 py-1.5 px-2 rounded ${isEditingSuperAdmin ? 'cursor-not-allowed' : 'hover:bg-gray-50 cursor-pointer'}`}
+                      >
+                        {checked ? (
+                          <CheckSquare className={`w-4 h-4 flex-shrink-0 ${isEditingSuperAdmin ? 'text-blue-400' : 'text-blue-600'}`} />
+                        ) : (
+                          <Square className="w-4 h-4 text-gray-300 flex-shrink-0" />
+                        )}
+                        <input
+                          type="checkbox"
+                          className="hidden"
+                          checked={checked}
+                          disabled={isEditingSuperAdmin}
+                          onChange={() => togglePath(page.path)}
+                        />
+                        <span className="text-sm text-gray-700">{page.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
             <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setIsModalOpen(false)}>Batal</Button>

@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { Bell, Check, CheckCircle2, FileText, ShoppingCart, Receipt, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useNotifications, useSaveNotification } from '@/hooks/useData';
+import { useNotifications, useSaveNotification, useDocumentSettings } from '@/hooks/useData';
+import { isUserAnyVerifier } from '@/lib/documentSettings';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from '@/lib/utils';
 import type { AppNotification } from '@/types';
@@ -14,16 +15,20 @@ export default function NotificationBell() {
   const navigate = useNavigate();
   
   const { data: notifications = [] } = useNotifications();
+  const { settings: docSettings } = useDocumentSettings();
   const saveNotification = useSaveNotification();
+  const isVerifier = isUserAnyVerifier(user?.id, docSettings);
 
   // Filter notifications for current user
   const myNotifications = notifications.filter(n => {
-    // If to 'pimpinan', show if user is pimpinan
-    if (n.to_user_id === 'pimpinan') {
-      return user?.role_name?.toLowerCase() === 'pimpinan' || user?.is_super_admin;
+    if (n.type === 'verification_request' && !isVerifier) {
+      return false;
     }
-    // Else check specific user id
-    return n.to_user_id === user?.id;
+    if (n.to_user_id === 'pimpinan') {
+      return isVerifier;
+    }
+    const targets = String(n.to_user_id || '').split(',').map(s => s.trim()).filter(Boolean);
+    return Boolean(user?.id && targets.includes(user.id));
   }).sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime());
 
   const unreadCount = myNotifications.filter(n => n.is_read === false || n.is_read === 'FALSE' || n.is_read === 'false').length;
@@ -51,14 +56,17 @@ export default function NotificationBell() {
 
     // Navigate based on type
     if (notif.type === 'verification_request') {
-      // Pimpinan goes to verification page
-      navigate('/verifikasi');
+      if (isVerifier) {
+        navigate('/verifikasi');
+      }
     } else if (notif.type === 'verification_result') {
       // User goes to specific doc
       if (notif.ref_type === 'po') {
         navigate(`/po`);
       } else if (notif.ref_type === 'invoice') {
         navigate(`/invoices`);
+      } else if (notif.ref_type === 'internal_letter') {
+        navigate(`/internal-letters`);
       }
     }
   };

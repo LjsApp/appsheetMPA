@@ -3,9 +3,11 @@ import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, Printer, Plus, Pencil, X, Upload, FileText, SendHorizonal } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
-import { usePurchaseOrders, usePoIns, useSavePurchaseOrder, useUploadFile, useSaveNotification, useVendors } from '@/hooks/useData';
+import { usePurchaseOrders, usePoIns, useSavePurchaseOrder, useUploadFile, useSaveNotification, useVendors, useDocumentSettings, useUsers } from '@/hooks/useData';
 import type { PurchaseOrder, NeracaQuotation } from '@/types';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { resetVerificationOnRequest } from '@/lib/documentSettings';
+import { VerificationVerifierList } from '@/components/VerificationStatusPanel';
 import AddPoOutModal from '@/components/AddPoOutModal';
 import GeneratePoModal from '@/components/GeneratePoModal';
 import TableToolbar from '@/components/TableToolbar';
@@ -19,6 +21,8 @@ export default function PurchaseOrders() {
   const { data: purchaseOrders = [], isLoading: loadingPOs, refetch: refetchPOs } = usePurchaseOrders();
   const { data: poIns = [], isLoading: loadingPoIns } = usePoIns();
   const { data: vendors = [] } = useVendors();
+  const { data: users = [] } = useUsers();
+  const { settings: docSettings } = useDocumentSettings();
   
   
   const savePO = useSavePurchaseOrder();
@@ -170,39 +174,44 @@ export default function PurchaseOrders() {
   };
 
   const handleRequestVerification = async (po: PurchaseOrder) => {
-    if (!window.confirm(`Minta verifikasi pimpinan untuk PO: ${po.po_number}?`)) return;
+    if (!window.confirm(`Minta verifikasi untuk PO: ${po.po_number}?`)) return;
     setRequestingVerificationId(po.id);
+    const reqState = resetVerificationOnRequest('po_out', user, docSettings, users);
     try {
       await savePO.mutateAsync({
         ...po,
-        verification_status: 'Menunggu Verifikasi',
+        verification_status: reqState.verification_status,
+        verifications: reqState.verifications,
+        verification_note: reqState.verification_note,
+        ...(reqState.verified_by ? { verified_by: reqState.verified_by, verified_date: reqState.verified_date } : {}),
         updated_date: new Date().toISOString()
       });
     } catch (e) {
       toast.error('Gagal mengubah status PO');
+      setRequestingVerificationId(null);
       return;
     }
 
-    try {
-      await saveNotification.mutateAsync({
-        id: Date.now().toString(),
-        from_user_id: user?.id || 'system',
-        from_user_name: user?.name || 'System',
-        to_user_id: 'pimpinan',
-        type: 'verification_request',
-        ref_type: 'po',
-        ref_id: po.id,
-        ref_number: po.po_number,
-        message: `User ${user?.name} meminta verifikasi PO: ${po.po_number}`,
-        is_read: false,
-        created_date: new Date().toISOString()
-      });
-    } catch (e) {
-      // Notification failed but status already updated — not critical
-      console.warn('Notifikasi gagal dikirim, tapi status PO sudah diubah:', e);
-    } finally {
-      setRequestingVerificationId(null);
+    if (reqState.notifyUserIds.length > 0) {
+      try {
+        await saveNotification.mutateAsync({
+          id: Date.now().toString(),
+          from_user_id: user?.id || 'system',
+          from_user_name: user?.name || 'System',
+          to_user_id: reqState.notifyUserIds.join(','),
+          type: 'verification_request',
+          ref_type: 'po',
+          ref_id: po.id,
+          ref_number: po.po_number,
+          message: `User ${user?.name} meminta verifikasi PO: ${po.po_number}`,
+          is_read: false,
+          created_date: new Date().toISOString()
+        });
+      } catch (e) {
+        console.warn('Notifikasi gagal dikirim, tapi status PO sudah diubah:', e);
+      }
     }
+    setRequestingVerificationId(null);
   };
 
   const groupedPOs = useMemo(() => {
@@ -333,6 +342,7 @@ export default function PurchaseOrders() {
                               Perlu Verifikasi
                             </span>
                           )}
+                          <VerificationVerifierList doc={po} docType="po_out" compact />
                         </td>
                         <td className="px-6 py-4">
                           {(() => {

@@ -2,15 +2,17 @@ function routeRequest(action, method, body, params) {
   switch (action) {
     // Setup & Init
     case 'checkSetup': {
-      var roles = getRecords('roles');
-      var users = getRecords('users');
-      // Anggap sistem sudah di-setup jika ada minimal 1 user
+      var users = getRecords('users').filter(function(u) {
+        return u && (u.email || u.name);
+      });
+      // Anggap sistem sudah di-setup jika ada minimal 1 user valid
       var isSetupComplete = users.length > 0;
       return { isSetupComplete: isSetupComplete };
     }
     case 'setupSystem': {
-      var roles = getRecords('roles');
-      var users = getRecords('users');
+      var users = getRecords('users').filter(function(u) {
+        return u && (u.email || u.name);
+      });
       if (users.length > 0) throw new Error('Sistem sudah di-setup. Tidak bisa setup ulang.');
       
       // 1. Buat Role Super Admin
@@ -19,6 +21,7 @@ function routeRequest(action, method, body, params) {
         role_name: 'Super Admin',
         permissions: '[]',
         is_super_admin: true,
+        status: 'Active',
         created_date: new Date().toISOString()
       };
       addRecord('roles', superAdminRole);
@@ -36,7 +39,15 @@ function routeRequest(action, method, body, params) {
       };
       addRecord('users', superAdminUser);
       
-      var safeUser = { id: superAdminUser.id, name: superAdminUser.name, email: superAdminUser.email, role_id: superAdminUser.role_id, status: superAdminUser.status };
+      var safeUser = {
+        id: superAdminUser.id,
+        name: superAdminUser.name,
+        email: superAdminUser.email,
+        role_id: superAdminUser.role_id,
+        role_name: superAdminRole.role_name,
+        status: superAdminUser.status,
+        is_super_admin: true
+      };
       return safeUser;
     }
 
@@ -46,7 +57,7 @@ function routeRequest(action, method, body, params) {
         'users', 'roles', 'customers', 'pics', 'vendors', 'pic_vendors', 'products', 
         'inquiries', 'sourcing_requests', 'vendor_quotations', 'neracas', 'quotations', 
         'po_in', 'po_out', 'surat_jalan', 'invoices', 'internal_letters', 'notifications', 
-        'push_tokens',
+        'push_tokens', 'document_settings',
         'belanja_dapur_in', 'belanja_dapur_out', 'belanja_proyek_in', 'belanja_proyek_out', 
         'company', 'vendor_discounts'
       ];
@@ -57,6 +68,14 @@ function routeRequest(action, method, body, params) {
           ss.insertSheet(sheetName);
           createdSheets.push(sheetName);
         }
+      });
+      
+      // Ensure roles sheet has status column and users has position & phone columns
+      ensureSheetColumn_('roles', 'status', 'Active');
+      ensureSheetColumn_('users', 'position', '');
+      ensureSheetColumn_('users', 'phone', '');
+      ['po_out', 'internal_letters', 'invoices'].forEach(function(sName) {
+        ensureSheetColumn_(sName, 'verifications', '[]');
       });
       
       // Migrate PIC sheets to remove email column
@@ -70,6 +89,18 @@ function routeRequest(action, method, body, params) {
           }
         }
       });
+
+      // Migrate company sheet to remove deprecated leader_name, admin_position & phone columns
+      var compSheetInit = ss.getSheetByName('company');
+      if (compSheetInit && compSheetInit.getLastColumn() > 0) {
+        ['leader_name', 'admin_position', 'phone'].forEach(function(col) {
+          var compHeadersInit = compSheetInit.getRange(1, 1, 1, compSheetInit.getLastColumn()).getValues()[0];
+          var colIdx = compHeadersInit.indexOf(col);
+          if (colIdx !== -1) {
+            compSheetInit.deleteColumn(colIdx + 1);
+          }
+        });
+      }
 
       // 2. Initialize Drive Folders
       var root = DriveApp.getRootFolder();
@@ -180,35 +211,120 @@ function routeRequest(action, method, body, params) {
       var password = body.password;
       var user = users.find(function(u) { return u.email === email && String(u.password) === String(password); });
       if (!user) throw new Error('Email atau password salah');
-      if (user.status === 'Inactive') throw new Error('Akun tidak aktif');
-      // Get role to determine is_super_admin
+      if (String(user.status || 'Active').toLowerCase() === 'inactive') throw new Error('Akun tidak aktif');
+      // Get role to determine is_super_admin & role status
       var roles = getRecords('roles');
       var userRole = roles.find(function(r) { return r.id === user.role_id; });
-      var isSuperAdmin = userRole ? (userRole.is_super_admin === true || userRole.is_super_admin === 'TRUE' || userRole.is_super_admin === 'true') : false;
+      var isSuperAdmin = userRole
+        ? (userRole.id === 'ROLE-SUPERADMIN' || userRole.is_super_admin === true || userRole.is_super_admin === 'TRUE' || userRole.is_super_admin === 'true')
+        : (user.id === 'USR-SUPERADMIN');
+      if (!isSuperAdmin && userRole && String(userRole.status || 'Active').toLowerCase() === 'inactive') {
+        throw new Error('Role akun sedang tidak aktif');
+      }
       // Return user without password
-      var safeUser = { id: user.id, name: user.name, email: user.email, role_id: user.role_id, role_name: userRole ? userRole.name : '', status: user.status, is_super_admin: isSuperAdmin };
+      var safeUser = {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role_id: user.role_id,
+        role_name: userRole ? (userRole.role_name || userRole.name || '') : '',
+        position: user.position || '',
+        phone: user.phone ? String(user.phone) : '',
+        status: isSuperAdmin ? 'Active' : (user.status || 'Active'),
+        is_super_admin: isSuperAdmin
+      };
       return safeUser;
     }
     case 'getUsers':
-      return getRecords('users');
-    case 'saveUser':
-      if (body.id) {
-        try { return updateRecord('users', 'id', body); }
-        catch (e) { return addRecord('users', body); }
+      ensureSheetColumn_('users', 'position', '');
+      ensureSheetColumn_('users', 'phone', '');
+      return getRecords('users').map(function(u) {
+        if (!u.status) u.status = 'Active';
+        if (u.position === undefined) u.position = '';
+        u.phone = u.phone !== undefined && u.phone !== null && u.phone !== '' ? String(u.phone) : '';
+        return u;
+      });
+    case 'saveUser': {
+      var allRoles = getRecords('roles');
+      var allUsers = getRecords('users');
+      var existingUser = body.id ? allUsers.find(function(u) { return u.id === body.id; }) : null;
+      var existingRole = existingUser ? allRoles.find(function(r) { return r.id === existingUser.role_id; }) : null;
+      var isExistingSuperAdmin = existingUser && (
+        existingUser.id === 'USR-SUPERADMIN' ||
+        (existingRole && (existingRole.id === 'ROLE-SUPERADMIN' || existingRole.is_super_admin === true || existingRole.is_super_admin === 'TRUE' || existingRole.is_super_admin === 'true'))
+      );
+
+      var userToSave = Object.assign({}, body);
+      if (isExistingSuperAdmin) {
+        userToSave.role_id = existingUser.role_id;
+        userToSave.role_name = existingRole ? (existingRole.role_name || existingUser.role_name || 'Super Admin') : 'Super Admin';
+        userToSave.status = 'Active';
+      } else {
+        var targetRole = allRoles.find(function(r) { return r.id === userToSave.role_id; });
+        var targetIsSuper = targetRole && (targetRole.id === 'ROLE-SUPERADMIN' || targetRole.is_super_admin === true || targetRole.is_super_admin === 'TRUE' || targetRole.is_super_admin === 'true');
+        if (targetIsSuper) {
+          throw new Error('Role Super Admin tidak dapat dipilih untuk pegawai lain.');
+        }
+        if (targetRole && String(targetRole.status || 'Active').toLowerCase() === 'inactive') {
+          throw new Error('Role yang dipilih sedang Inactive dan tidak dapat digunakan.');
+        }
+        if (!userToSave.status) userToSave.status = 'Active';
       }
-      return addRecord('users', body);
+
+      if (userToSave.id) {
+        try { return updateRecord('users', 'id', userToSave); }
+        catch (e) { return addRecord('users', userToSave); }
+      }
+      return addRecord('users', userToSave);
+    }
     case 'deleteUser':
       return deleteRecord('users', 'id', body.id);
 
     // Roles
-    case 'getRoles':
-      return getRecords('roles');
-    case 'saveRole':
-      if (body.id) {
-        try { return updateRecord('roles', 'id', body); }
-        catch (e) { return addRecord('roles', body); }
+    case 'getRoles': {
+      ensureSheetColumn_('roles', 'status', 'Active');
+      return getRecords('roles').map(function(r) {
+        var isSuper = r.id === 'ROLE-SUPERADMIN' || r.is_super_admin === true || r.is_super_admin === 'TRUE' || r.is_super_admin === 'true';
+        r.is_super_admin = isSuper;
+        r.status = isSuper ? 'Active' : (r.status || 'Active');
+        return r;
+      });
+    }
+    case 'saveRole': {
+      ensureSheetColumn_('roles', 'status', 'Active');
+      var existingRoles = getRecords('roles');
+      var existingRoleRow = body.id ? existingRoles.find(function(r) { return r.id === body.id; }) : null;
+      var isSuperRole = Boolean(existingRoleRow && (
+        existingRoleRow.id === 'ROLE-SUPERADMIN' ||
+        existingRoleRow.is_super_admin === true ||
+        existingRoleRow.is_super_admin === 'TRUE' ||
+        existingRoleRow.is_super_admin === 'true'
+      ));
+
+      var roleToSave = Object.assign({}, body);
+      if (isSuperRole) {
+        roleToSave.is_super_admin = true;
+        roleToSave.status = 'Active';
+      } else {
+        roleToSave.is_super_admin = false;
+        roleToSave.status = roleToSave.status === 'Inactive' ? 'Inactive' : 'Active';
+        try {
+          var parsedPerms = JSON.parse(roleToSave.permissions || '[]');
+          if (Array.isArray(parsedPerms)) {
+            parsedPerms = parsedPerms.filter(function(p) {
+              return p !== '/settings/users' && p !== '/settings/roles' && p !== '/settings/documents';
+            });
+            roleToSave.permissions = JSON.stringify(parsedPerms);
+          }
+        } catch (err) {}
       }
-      return addRecord('roles', body);
+
+      if (roleToSave.id) {
+        try { return updateRecord('roles', 'id', roleToSave); }
+        catch (e) { return addRecord('roles', roleToSave); }
+      }
+      return addRecord('roles', roleToSave);
+    }
     case 'deleteRole':
       return deleteRecord('roles', 'id', body.id);
 
@@ -758,11 +874,19 @@ function routeRequest(action, method, body, params) {
       var compSheet = ss.getSheetByName('company');
       if (!compSheet) {
         compSheet = ss.insertSheet('company');
-        compSheet.appendRow(['id','name','short_name','logo_url','address','email','phone','leader_name','admin_position','bank_name','bank_account_name','bank_account_number','updated_date']);
+        compSheet.appendRow(['id','name','short_name','logo_url','address','email','bank_name','bank_account_name','bank_account_number','updated_date']);
         results.push('Created sheet: company');
       } else {
         var compHeaders = compSheet.getRange(1, 1, 1, compSheet.getLastColumn()).getValues()[0];
-        ['leader_name', 'bank_name', 'bank_account_name', 'bank_account_number'].forEach(function(col) {
+        ['leader_name', 'admin_position', 'phone'].forEach(function(col) {
+          var colIdx = compHeaders.indexOf(col);
+          if (colIdx !== -1) {
+            compSheet.deleteColumn(colIdx + 1);
+            compHeaders = compSheet.getRange(1, 1, 1, compSheet.getLastColumn()).getValues()[0];
+            results.push('Removed column ' + col + ' from company');
+          }
+        });
+        ['bank_name', 'bank_account_name', 'bank_account_number'].forEach(function(col) {
           if (compHeaders.indexOf(col) === -1) {
             var compLastCol = compSheet.getLastColumn();
             compSheet.getRange(1, compLastCol + 1).setValue(col);
@@ -950,12 +1074,34 @@ function routeRequest(action, method, body, params) {
         return null;
       }
     }
-    case 'saveCompany':
-      if (body.id) {
-        try { return updateRecord('company', 'id', body); }
-        catch (e) { return addRecord('company', body); }
+    case 'saveCompany': {
+      var companyPayload = Object.assign({}, body);
+      delete companyPayload.leader_name;
+      delete companyPayload.admin_position;
+      delete companyPayload.phone;
+      if (companyPayload.id) {
+        try { return updateRecord('company', 'id', companyPayload); }
+        catch (e) { return addRecord('company', companyPayload); }
       }
-      return addRecord('company', body);
+      return addRecord('company', companyPayload);
+    }
+
+    // Document Settings (Verifikasi, Tanda Tangan, Header & Footer)
+    case 'getDocumentSettings': {
+      try {
+        return getRecords('document_settings');
+      } catch (e) {
+        return [];
+      }
+    }
+    case 'saveDocumentSettings': {
+      var settingPayload = Object.assign({}, body);
+      if (!settingPayload.setting_key) throw new Error('setting_key wajib diisi');
+      if (!settingPayload.id) settingPayload.id = 'SET-' + settingPayload.setting_key;
+      settingPayload.updated_date = new Date().toISOString();
+      try { return updateRecord('document_settings', 'setting_key', settingPayload); }
+      catch (e) { return addRecord('document_settings', settingPayload); }
+    }
 
     // Upload File
     case 'uploadFile': {
@@ -1162,4 +1308,32 @@ function routeRequest(action, method, body, params) {
     default:
       throw new Error("Action not found: " + action);
   }
+}
+
+function ensureSheetColumn_(sheetName, columnName, defaultValue) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+  }
+  var lastCol = sheet.getLastColumn();
+  if (lastCol === 0) return;
+
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  if (headers.indexOf(columnName) !== -1) return;
+
+  var targetCol = lastCol + 1;
+  sheet.getRange(1, targetCol).setValue(columnName);
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1 && defaultValue !== undefined) {
+    var fillValues = [];
+    for (var i = 2; i <= lastRow; i++) {
+      fillValues.push([defaultValue]);
+    }
+    sheet.getRange(2, targetCol, fillValues.length, 1).setValues(fillValues);
+  }
+  try {
+    if (typeof clearCache === 'function') clearCache(sheetName);
+    else CacheService.getScriptCache().remove('sheet_data_' + sheetName);
+  } catch (e) {}
 }

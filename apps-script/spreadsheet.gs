@@ -37,7 +37,7 @@ const getRecords = (sheetName) => {
     let obj = {};
     headers.forEach((header, i) => {
       let val = row[i];
-      if ((header === 'dt_kc' || header === 'dt_vk') && typeof val === 'string' && val.indexOf("'") === 0) {
+      if ((header === 'dt_kc' || header === 'dt_vk' || header === 'phone') && typeof val === 'string' && val.indexOf("'") === 0) {
         val = val.substring(1);
       }
       obj[header] = val;
@@ -88,7 +88,7 @@ const addRecord = (sheetName, record) => {
     
     const newRow = headers.map(header => {
       let val = record[header] !== undefined ? record[header] : "";
-      if ((header === 'dt_kc' || header === 'dt_vk') && val) val = "'" + val;
+      if ((header === 'dt_kc' || header === 'dt_vk' || header === 'phone') && val) val = "'" + val;
       return val;
     });
     sheet.appendRow(newRow);
@@ -147,7 +147,7 @@ const updateRecord = (sheetName, idField, record) => {
     
     const updatedRow = headers.map((header, i) => {
       let val = record.hasOwnProperty(header) ? record[header] : existingRow[i];
-      if ((header === 'dt_kc' || header === 'dt_vk') && val && String(val).indexOf("'") !== 0) val = "'" + val;
+      if ((header === 'dt_kc' || header === 'dt_vk' || header === 'phone') && val && String(val).indexOf("'") !== 0) val = "'" + val;
       return val;
     });
     

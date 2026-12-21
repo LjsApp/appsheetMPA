@@ -4,9 +4,11 @@ import { Loader2, Receipt, Plus, X, Trash2, Printer, Pencil, SendHorizonal, Badg
 import { PageHeader, Button } from '@/components/ui';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import TableToolbar from '@/components/TableToolbar';
-import { useInvoices, useSaveInvoice, useDeleteInvoice, usePoIns, useCustomers, useCompany, fetchApi, useSaveNotification, useUsers, useUploadFile, useInquiries, useSaveInquiry, useNeracas, useNeracaQuotations } from '@/hooks/useData';
+import { useInvoices, useSaveInvoice, useDeleteInvoice, usePoIns, useCustomers, useCompany, fetchApi, useSaveNotification, useUsers, useUploadFile, useInquiries, useSaveInquiry, useNeracas, useNeracaQuotations, useDocumentSettings } from '@/hooks/useData';
 import { formatDate, getDriveImageUrl } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
+import { buildInitialVerificationState, resetVerificationOnRequest } from '@/lib/documentSettings';
+import { VerificationVerifierList } from '@/components/VerificationStatusPanel';
 import SearchableSelect from '@/components/SearchableSelect';
 import { toast } from '@/store/toastStore';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
@@ -18,6 +20,7 @@ export default function Invoices() {
   const { data: customers = [] } = useCustomers();
   const { data: company } = useCompany();
   const { data: users = [] } = useUsers();
+  const { settings: docSettings } = useDocumentSettings();
   const saveInvoice = useSaveInvoice();
   const deleteInvoice = useDeleteInvoice();
   const saveNotification = useSaveNotification();
@@ -98,6 +101,7 @@ export default function Invoices() {
     if (!po) return;
     setIsCreating(true);
     try {
+      const initVerif = buildInitialVerificationState('invoice', user, docSettings, users);
       const data = {
         id: `INV-${Date.now()}`,
         po_in_id: po.id,
@@ -106,11 +110,32 @@ export default function Invoices() {
         customer_id: po.customer_id,
         delivery_address: deliveryAddress,
         created_by: user?.id || '',
-        verification_status: 'Perlu Verifikasi' as any,
+        verification_status: initVerif.verification_status as any,
+        verifications: initVerif.verifications,
+        verified_by: initVerif.verified_by,
+        verified_date: initVerif.verified_date,
         created_date: new Date().toISOString(),
         updated_date: new Date().toISOString(),
       };
       await saveInvoice.mutateAsync(data);
+
+      if (initVerif.notifyUserIds.length > 0) {
+        try {
+          await saveNotification.mutateAsync({
+            id: Date.now().toString(),
+            from_user_id: user?.id || 'system',
+            from_user_name: user?.name || 'System',
+            to_user_id: initVerif.notifyUserIds.join(','),
+            type: 'verification_request',
+            ref_type: 'invoice',
+            ref_id: data.id,
+            ref_number: invoiceNumber,
+            message: `${user?.name || 'Verifikator'} membuat Invoice ${invoiceNumber} dan menunggu verifikasi lanjutan`,
+            is_read: false,
+            created_date: new Date().toISOString()
+          });
+        } catch { /* ignore */ }
+      }
 
       // Generate PDF in background (non-blocking)
       const cCode = customers.find(c => c.id === po.customer_id)?.code || '';
@@ -256,38 +281,44 @@ export default function Invoices() {
   };
 
   const handleRequestVerification = async (invoice: typeof invoices[0]) => {
-    if (!window.confirm(`Minta verifikasi pimpinan untuk Invoice: ${invoice.invoice_number}?`)) return;
+    if (!window.confirm(`Minta verifikasi untuk Invoice: ${invoice.invoice_number}?`)) return;
     setRequestingVerificationId(invoice.id);
+    const reqState = resetVerificationOnRequest('invoice', user, docSettings, users);
     try {
       await saveInvoice.mutateAsync({
         ...invoice,
-        verification_status: 'Menunggu Verifikasi' as any,
+        verification_status: reqState.verification_status as any,
+        verifications: reqState.verifications,
+        verification_note: reqState.verification_note,
+        ...(reqState.verified_by ? { verified_by: reqState.verified_by, verified_date: reqState.verified_date } : {}),
         updated_date: new Date().toISOString()
       });
     } catch (e) {
       alert('Gagal mengubah status Invoice');
+      setRequestingVerificationId(null);
       return;
     }
 
-    try {
-      await saveNotification.mutateAsync({
-        id: Date.now().toString(),
-        from_user_id: user?.id || 'system',
-        from_user_name: user?.name || 'System',
-        to_user_id: 'pimpinan',
-        type: 'verification_request',
-        ref_type: 'invoice',
-        ref_id: invoice.id,
-        ref_number: invoice.invoice_number,
-        message: `User ${user?.name} meminta verifikasi Invoice: ${invoice.invoice_number}`,
-        is_read: false,
-        created_date: new Date().toISOString()
-      });
-    } catch (e) {
-      console.warn('Notifikasi gagal dikirim, tapi status Invoice sudah diubah:', e);
-    } finally {
-      setRequestingVerificationId(null);
+    if (reqState.notifyUserIds.length > 0) {
+      try {
+        await saveNotification.mutateAsync({
+          id: Date.now().toString(),
+          from_user_id: user?.id || 'system',
+          from_user_name: user?.name || 'System',
+          to_user_id: reqState.notifyUserIds.join(','),
+          type: 'verification_request',
+          ref_type: 'invoice',
+          ref_id: invoice.id,
+          ref_number: invoice.invoice_number,
+          message: `User ${user?.name} meminta verifikasi Invoice: ${invoice.invoice_number}`,
+          is_read: false,
+          created_date: new Date().toISOString()
+        });
+      } catch (e) {
+        console.warn('Notifikasi gagal dikirim, tapi status Invoice sudah diubah:', e);
+      }
     }
+    setRequestingVerificationId(null);
   };
 
   const openEdit = (inv: typeof invoices[0]) => {
@@ -686,6 +717,7 @@ export default function Invoices() {
                           Perlu Verifikasi
                         </span>
                       )}
+                      <VerificationVerifierList doc={item} docType="invoice" compact />
                     </td>
                     <td className="px-5 py-4 align-middle">
                       {item.payment_status === 'Lunas' ? (

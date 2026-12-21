@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Download, RotateCcw, Loader2, MapPin, Phone, Mail, AtSign, CheckCircle, XCircle, Clock, AlertCircle, Upload, X, Banknote, ExternalLink } from "lucide-react";
+import { Download, RotateCcw, Loader2, CheckCircle, XCircle, Upload, X, Banknote, ExternalLink } from "lucide-react";
 import { PageHeader, Button } from "@/components/ui";
-import { useInternalLetters, useSaveInternalLetter, useVendors, usePoIns, usePurchaseOrders, useCompany, useVendorDiscounts, useNeracaItems, useUploadFile, useSaveNotification, useNotifications, useUsers } from "@/hooks/useData";
+import DocumentWatermarkFooter from "@/components/DocumentWatermarkFooter";
+import VerificationStatusBanner from "@/components/VerificationStatusPanel";
+import { useInternalLetters, useSaveInternalLetter, useVendors, usePoIns, usePurchaseOrders, useCompany, useVendorDiscounts, useNeracaItems, useUploadFile, useSaveNotification, useNotifications, useUsers, useDocumentSettings, useAllNeracaQuotations } from "@/hooks/useData";
 import { useAuthStore } from "@/store/authStore";
 import { formatCurrency, formatDate, getDriveImageUrl, formatDeliveryTime } from "@/lib/utils";
 import { generateAndUploadPdf } from "@/lib/pdfGenerator";
+import { applyVerifierApproval, applyVerifierRejection, isUserVerifierFor, resetVerificationOnRequest, resolveQuotationCreator, resolveSigner } from "@/lib/documentSettings";
 
 export default function InternalLetterDetail() {
   const { id } = useParams<{ id: string }>();
@@ -22,6 +25,8 @@ export default function InternalLetterDetail() {
   const saveNotification = useSaveNotification();
   const { data: notifications = [] } = useNotifications();
   const { data: users = [] } = useUsers();
+  const { data: allQuotations = [] } = useAllNeracaQuotations();
+  const { settings: docSettings } = useDocumentSettings();
 
   // Verification state
   const [isRequestingVerif, setIsRequestingVerif] = useState(false);
@@ -103,29 +108,43 @@ export default function InternalLetterDetail() {
 
   const handleRequestVerification = async () => {
     if (!letter) return;
-    if (!window.confirm(`Minta verifikasi pimpinan untuk IL: ${letter.internal_letter_number}?`)) return;
+    const isIlVerifier = isUserVerifierFor(user?.id, 'internal_letter', docSettings);
+    if (isIlVerifier && !letter.bukti_tf_url) {
+      setUploadedBuktiUrl(null);
+      setBuktiFile(null);
+      setVerifNote('');
+      setShowApproveModal(true);
+      return;
+    }
+    if (!window.confirm(`Minta verifikasi untuk IL: ${letter.internal_letter_number}?`)) return;
     setIsRequestingVerif(true);
+    const reqState = resetVerificationOnRequest('internal_letter', user, docSettings, users);
     try {
       await saveIL.mutateAsync({
         ...letter,
-        verification_status: 'Menunggu Verifikasi',
+        verification_status: reqState.verification_status,
+        verifications: reqState.verifications,
+        verification_note: reqState.verification_note,
+        ...(reqState.verified_by ? { verified_by: reqState.verified_by, verified_date: reqState.verified_date } : {}),
         updated_date: new Date().toISOString()
       });
-      try {
-        await saveNotification.mutateAsync({
-          id: Date.now().toString(),
-          from_user_id: user?.id || 'system',
-          from_user_name: user?.name || 'System',
-          to_user_id: 'pimpinan',
-          type: 'verification_request',
-          ref_type: 'internal_letter',
-          ref_id: letter.id,
-          ref_number: letter.internal_letter_number,
-          message: `${user?.name || 'Staff'} meminta verifikasi Internal Letter: ${letter.internal_letter_number}`,
-          is_read: false,
-          created_date: new Date().toISOString()
-        });
-      } catch { /* notifikasi gagal, tapi status sudah berubah */ }
+      if (reqState.notifyUserIds.length > 0) {
+        try {
+          await saveNotification.mutateAsync({
+            id: Date.now().toString(),
+            from_user_id: user?.id || 'system',
+            from_user_name: user?.name || 'System',
+            to_user_id: reqState.notifyUserIds.join(','),
+            type: 'verification_request',
+            ref_type: 'internal_letter',
+            ref_id: letter.id,
+            ref_number: letter.internal_letter_number,
+            message: `${user?.name || 'Staff'} meminta verifikasi Internal Letter: ${letter.internal_letter_number}`,
+            is_read: false,
+            created_date: new Date().toISOString()
+          });
+        } catch { /* notifikasi gagal, tapi status sudah berubah */ }
+      }
     } catch {
       alert('Gagal mengubah status IL');
     } finally {
@@ -161,12 +180,14 @@ export default function InternalLetterDetail() {
     if (!letter || !uploadedBuktiUrl) return;
     setIsProcessingVerif(true);
     try {
+      const approval = applyVerifierApproval(letter, 'internal_letter', user, docSettings, users, verifNote);
       const updatedLetter = {
         ...letter,
-        verification_status: 'Terverifikasi' as const,
+        verification_status: approval.verification_status,
+        verifications: approval.verifications,
         verification_note: verifNote,
-        verified_by: user?.name || 'Pimpinan',
-        verified_date: new Date().toISOString(),
+        verified_by: approval.verified_by,
+        verified_date: approval.verified_date,
         bukti_tf_url: uploadedBuktiUrl,
         updated_date: new Date().toISOString()
       };
@@ -200,14 +221,16 @@ export default function InternalLetterDetail() {
 
         await saveNotification.mutateAsync({
           id: Date.now().toString(),
-          from_user_id: user?.id || 'pimpinan',
-          from_user_name: user?.name || 'Pimpinan',
+          from_user_id: user?.id || 'system',
+          from_user_name: user?.name || 'Verifikator',
           to_user_id: targetUserId,
           type: 'verification_result',
           ref_type: 'internal_letter',
           ref_id: letter.id,
           ref_number: letter.internal_letter_number,
-          message: `✅ Internal Letter ${letter.internal_letter_number} telah disetujui oleh ${user?.name || 'Pimpinan'}`,
+          message: approval.isFullyVerified
+            ? `✅ Internal Letter ${letter.internal_letter_number} telah terverifikasi penuh (${approval.verified_by})`
+            : `✅ Internal Letter ${letter.internal_letter_number} diverifikasi oleh ${user?.name || 'Verifikator'} (menunggu verifikator lain)`,
           is_read: false,
           created_date: new Date().toISOString()
         });
@@ -224,12 +247,10 @@ export default function InternalLetterDetail() {
     if (!letter || !rejectNote.trim()) { alert('Mohon isi alasan penolakan.'); return; }
     setIsProcessingVerif(true);
     try {
+      const rej = applyVerifierRejection(letter, 'internal_letter', user, rejectNote, docSettings, users);
       await saveIL.mutateAsync({
         ...letter,
-        verification_status: 'Ditolak',
-        verification_note: rejectNote,
-        verified_by: user?.name || 'Pimpinan',
-        verified_date: new Date().toISOString(),
+        ...rej,
         updated_date: new Date().toISOString()
       });
       try {
@@ -338,59 +359,14 @@ export default function InternalLetterDetail() {
         {/* Verification Status Banner */}
         <div className="max-w-[860px] mx-auto mb-4">
           {/* Badge Status */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl px-4 sm:px-5 py-3 shadow-sm">
-            <div className="flex items-center gap-3">
-              {letter.verification_status === 'Terverifikasi' ? (
-                <><CheckCircle className="w-5 h-5 text-emerald-500" />
-                <div>
-                  <span className="text-sm font-semibold text-emerald-700">Terverifikasi</span>
-                  {letter.verified_by && <p className="text-xs text-gray-500">oleh {letter.verified_by} · {letter.verified_date ? formatDate(letter.verified_date) : ''}</p>}
-                </div></>
-              ) : letter.verification_status === 'Ditolak' ? (
-                <><XCircle className="w-5 h-5 text-red-500" />
-                <div>
-                  <span className="text-sm font-semibold text-red-700">Ditolak</span>
-                  {letter.verification_note && <p className="text-xs text-gray-500">Alasan: {letter.verification_note}</p>}
-                </div></>
-              ) : letter.verification_status === 'Menunggu Verifikasi' ? (
-                <><Clock className="w-5 h-5 text-amber-500" />
-                <span className="text-sm font-semibold text-amber-700">Menunggu Verifikasi Pimpinan</span></>
-              ) : (
-                <><AlertCircle className="w-5 h-5 text-gray-400" />
-                <span className="text-sm font-semibold text-gray-600">Perlu Verifikasi</span></>
-              )}
-            </div>
-
-            {/* Actions: Staff */}
-            {!user?.is_super_admin && (letter.verification_status === 'Perlu Verifikasi' || letter.verification_status === 'Ditolak') && (
-              <button
-                onClick={handleRequestVerification}
-                disabled={isRequestingVerif}
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 rounded-lg transition-colors"
-              >
-                {isRequestingVerif ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                Minta Verifikasi
-              </button>
-            )}
-
-            {/* Actions: Pimpinan */}
-            {user?.is_super_admin && letter.verification_status === 'Menunggu Verifikasi' && (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setShowRejectModal(true)}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
-                >
-                  <XCircle className="w-4 h-4" /> Tolak
-                </button>
-                <button
-                  onClick={() => { setUploadedBuktiUrl(null); setBuktiFile(null); setVerifNote(''); setShowApproveModal(true); }}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
-                >
-                  <CheckCircle className="w-4 h-4" /> Setuju
-                </button>
-              </div>
-            )}
-          </div>
+          <VerificationStatusBanner
+            doc={letter}
+            docType="internal_letter"
+            onRequestVerification={handleRequestVerification}
+            isRequesting={isRequestingVerif}
+            onApproveDirect={() => { setUploadedBuktiUrl(letter.bukti_tf_url || null); setBuktiFile(null); setVerifNote(''); setShowApproveModal(true); }}
+            onRejectDirect={() => setShowRejectModal(true)}
+          />
         </div>
       </div>
 
@@ -402,33 +378,7 @@ export default function InternalLetterDetail() {
         <div className="print-doc-card bg-white max-w-[860px] mx-auto text-[12pt] relative overflow-hidden z-0">
 
           {/* Watermark & footer */}
-        <img className="print-wm-tl" src="/watermark.png" alt="" />
-        <img className="print-wm-br" src="/watermark.png" alt="" />
-        <div className="print-page-footer">
-          <img src="/watermark2.png" alt="Logo" style={{ height: "28px", opacity: 0.85 }} />
-          <div className="text-right text-[7.5pt] text-gray-700 leading-tight flex flex-col gap-0.5">
-            <div className="flex items-center justify-end gap-1.5">
-              <span>HO: Citra Grand City - Tropical Valley - SB06/11 - Palembang - Sumatera Selatan</span>
-              <MapPin className="w-3 h-3 text-red-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>RO: Jl. Bratang Gede I No. 8 - Surabaya - Jawa Timur</span>
-              <MapPin className="w-3 h-3 text-red-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>+62-823-3587-8789, +62-857-3292-9919</span>
-              <Phone className="w-3 h-3 text-green-600" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>morganpowerindo@gmail.com</span>
-              <Mail className="w-3 h-3 text-blue-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>morgan_powerindo</span>
-              <AtSign className="w-3 h-3 text-pink-600" />
-            </div>
-          </div>
-        </div>
+        <DocumentWatermarkFooter docType="internal_letter" />
 
         <table className="w-full" style={{ borderCollapse: "collapse" }}>
           {/* THEAD: Kop surat */}
@@ -619,24 +569,37 @@ export default function InternalLetterDetail() {
                   </div>
 
                   {/* Signature section */}
-                  <div className="break-inside-avoid">
-                    <div className="flex justify-end mb-6">
-                      <p className="text-gray-900 font-medium">Surabaya, {letterDate}</p>
-                    </div>
-                    <div className="flex justify-between items-end text-[12pt]">
-                      <div className="text-gray-800">
-                        <p>Menyetujui</p>
-                        <div style={{ height: "80px" }} />
-                        <p className="font-bold underline">{company?.leader_name || "Erick PM"}</p>
-                        <p className="italic">{company?.admin_position || "Direktur"}</p>
+                  {(() => {
+                    const approver = resolveSigner('internal_letter', docSettings, users, company);
+                    const linkedQuotation = allQuotations.find(
+                      (q) =>
+                        q.id === letter.quotation_id ||
+                        (poIn?.quotation_id && q.id === poIn.quotation_id) ||
+                        (letter.neraca_id && q.neraca_id === letter.neraca_id)
+                    );
+                    const creator = resolveQuotationCreator(linkedQuotation, users);
+                    return (
+                      <div className="break-inside-avoid">
+                        <div className="flex justify-end mb-6">
+                          <p className="text-gray-900 font-medium">Surabaya, {letterDate}</p>
+                        </div>
+                        <div className="flex justify-between items-end text-[12pt]">
+                          <div className="text-gray-800">
+                            <p>Menyetujui</p>
+                            <div style={{ height: "80px" }} />
+                            <p className="font-bold underline">{approver.name}</p>
+                            {approver.position && <p className="italic">{approver.position}</p>}
+                          </div>
+                          <div className="text-gray-800 text-right">
+                            <p>Mengetahui</p>
+                            <div style={{ height: "80px" }} />
+                            <p className="font-semibold underline">{creator.name}</p>
+                            {creator.position && <p className="italic text-gray-600">{creator.position}</p>}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-gray-800">
-                        <p>Mengetahui</p>
-                        <div style={{ height: "80px" }} />
-                        <p className="font-semibold">{user?.name || '-'}</p>
-                      </div>
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                 </div>
               </td>
@@ -657,33 +620,7 @@ export default function InternalLetterDetail() {
         {letter.bukti_tf_url && (
           <div className="print-doc-card bg-white max-w-[860px] mx-auto text-[12pt] relative overflow-hidden page-break z-0">
             {/* Watermark & footer */}
-            <img className="print-wm-tl" src="/watermark.png" alt="" />
-            <img className="print-wm-br" src="/watermark.png" alt="" />
-            <div className="print-page-footer">
-              <img src="/watermark2.png" alt="Logo" style={{ height: "28px", opacity: 0.85 }} />
-              <div className="text-right text-[7.5pt] text-gray-700 leading-tight flex flex-col gap-0.5">
-                <div className="flex items-center justify-end gap-1.5">
-                  <span>HO: Citra Grand City - Tropical Valley - SB06/11 - Palembang - Sumatera Selatan</span>
-                  <MapPin className="w-3 h-3 text-red-500" />
-                </div>
-                <div className="flex items-center justify-end gap-1.5">
-                  <span>RO: Jl. Bratang Gede I No. 8 - Surabaya - Jawa Timur</span>
-                  <MapPin className="w-3 h-3 text-red-500" />
-                </div>
-                <div className="flex items-center justify-end gap-1.5">
-                  <span>+62-823-3587-8789, +62-857-3292-9919</span>
-                  <Phone className="w-3 h-3 text-green-600" />
-                </div>
-                <div className="flex items-center justify-end gap-1.5">
-                  <span>morganpowerindo@gmail.com</span>
-                  <Mail className="w-3 h-3 text-blue-500" />
-                </div>
-                <div className="flex items-center justify-end gap-1.5">
-                  <span>morgan_powerindo</span>
-                  <AtSign className="w-3 h-3 text-pink-600" />
-                </div>
-              </div>
-            </div>
+            <DocumentWatermarkFooter docType="internal_letter" />
 
             <table className="w-full" style={{ borderCollapse: "collapse" }}>
               <thead>

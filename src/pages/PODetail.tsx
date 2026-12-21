@@ -1,10 +1,13 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Download, RotateCcw, Loader2, MapPin, Phone, Mail, AtSign, CheckCircle, XCircle, Clock, AlertCircle, ExternalLink } from 'lucide-react';
+import { Download, RotateCcw, Loader2, ExternalLink } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
-import { usePurchaseOrders, useVendors, useVendorDiscounts, useNeracaItems, useCompany, useSavePurchaseOrder, useSaveNotification } from '@/hooks/useData';
+import DocumentWatermarkFooter from '@/components/DocumentWatermarkFooter';
+import VerificationStatusBanner from '@/components/VerificationStatusPanel';
+import { usePurchaseOrders, useVendors, useVendorDiscounts, useNeracaItems, useCompany, useSavePurchaseOrder, useSaveNotification, useDocumentSettings, useUsers } from '@/hooks/useData';
 import { useAuthStore } from '@/store/authStore';
 import { formatCurrency, formatDate, getDriveImageUrl, formatDeliveryTime } from '@/lib/utils';
+import { buildWhatsAppQrUrl, getDocVerificationSummary, resetVerificationOnRequest, resolveSigner } from '@/lib/documentSettings';
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -22,6 +25,8 @@ export default function PODetail() {
   const { data: purchaseOrders = [], isLoading: isLoadingPo, refetch } = usePurchaseOrders();
   const { data: vendors = [] } = useVendors();
   const { data: company, isLoading: isLoadingCompany } = useCompany();
+  const { data: users = [], isLoading: isLoadingUsers } = useUsers();
+  const { settings: docSettings, isLoading: isLoadingDocSettings } = useDocumentSettings();
   const savePO = useSavePurchaseOrder();
   const saveNotification = useSaveNotification();
 
@@ -54,29 +59,35 @@ export default function PODetail() {
 
   const handleRequestVerification = async () => {
     if (!po) return;
-    if (!window.confirm(`Minta verifikasi pimpinan untuk PO: ${po.po_number}?`)) return;
+    if (!window.confirm(`Minta verifikasi untuk PO: ${po.po_number}?`)) return;
     setIsRequestingVerif(true);
+    const reqState = resetVerificationOnRequest('po_out', user, docSettings, users);
     try {
       await savePO.mutateAsync({
         ...po,
-        verification_status: 'Menunggu Verifikasi',
+        verification_status: reqState.verification_status,
+        verifications: reqState.verifications,
+        verification_note: reqState.verification_note,
+        ...(reqState.verified_by ? { verified_by: reqState.verified_by, verified_date: reqState.verified_date } : {}),
         updated_date: new Date().toISOString()
       });
-      try {
-        await saveNotification.mutateAsync({
-          id: Date.now().toString(),
-          from_user_id: user?.id || 'system',
-          from_user_name: user?.name || 'System',
-          to_user_id: 'pimpinan',
-          type: 'verification_request',
-          ref_type: 'po',
-          ref_id: po.id,
-          ref_number: po.po_number,
-          message: `${user?.name || 'Staff'} meminta verifikasi PO Out: ${po.po_number}`,
-          is_read: false,
-          created_date: new Date().toISOString()
-        });
-      } catch { /* ignore */ }
+      if (reqState.notifyUserIds.length > 0) {
+        try {
+          await saveNotification.mutateAsync({
+            id: Date.now().toString(),
+            from_user_id: user?.id || 'system',
+            from_user_name: user?.name || 'System',
+            to_user_id: reqState.notifyUserIds.join(','),
+            type: 'verification_request',
+            ref_type: 'po',
+            ref_id: po.id,
+            ref_number: po.po_number,
+            message: `${user?.name || 'Staff'} meminta verifikasi PO Out: ${po.po_number}`,
+            is_read: false,
+            created_date: new Date().toISOString()
+          });
+        } catch { /* ignore */ }
+      }
       refetch();
     } catch {
       alert('Gagal mengubah status verifikasi');
@@ -86,15 +97,15 @@ export default function PODetail() {
   };
 
   useEffect(() => {
-    if (!isLoadingPo && !isLoadingCompany && !isLoadingItems && !isLoadingVds && po) {
+    if (!isLoadingPo && !isLoadingCompany && !isLoadingItems && !isLoadingVds && !isLoadingUsers && !isLoadingDocSettings && po) {
       const timer = setTimeout(() => {
         window.dispatchEvent(new CustomEvent('pdf-print-ready', { detail: { id: poId, type: 'po_out' } }));
       }, 500);
       return () => clearTimeout(timer);
     }
-  }, [isLoadingPo, isLoadingCompany, isLoadingItems, isLoadingVds, po, poId]);
+  }, [isLoadingPo, isLoadingCompany, isLoadingItems, isLoadingVds, isLoadingUsers, isLoadingDocSettings, po, poId]);
 
-  if (isLoadingPo || isLoadingCompany || isLoadingItems || isLoadingVds) {
+  if (isLoadingPo || isLoadingCompany || isLoadingItems || isLoadingVds || isLoadingUsers || isLoadingDocSettings) {
     return <div className="flex h-[50vh] items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-600" /></div>;
   }
 
@@ -142,9 +153,8 @@ export default function PODetail() {
   const grandTotalWithPpn = totalAfterDisc + ppnVal;
 
   const companyName = company?.name || 'SourceQuo System';
-  const waPhone = String(company?.phone || '6281328213968');
   const waMessage = `Halo selamat ${getGreeting()}, izin bertanya terkait Purchase Order ${po.po_number} kepada ${vendor?.vendor_name || ''}`;
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(`https://wa.me/${waPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(waMessage)}`)}`;
+  const qrUrl = buildWhatsAppQrUrl('po_out', waMessage, docSettings, users, 150);
 
   // Letter date — use created_date
   const letterDate = formatDate(po.created_date);
@@ -204,51 +214,13 @@ export default function PODetail() {
 
         {/* Verification Status Banner */}
         <div className="max-w-[860px] mx-auto mb-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl px-4 sm:px-5 py-3 shadow-sm">
-            <div className="flex items-center gap-3">
-              {po.verification_status === 'Terverifikasi' ? (
-                <><CheckCircle className="w-5 h-5 text-emerald-500" />
-                <div>
-                  <span className="text-sm font-semibold text-emerald-700">Terverifikasi</span>
-                  {po.verified_by && <p className="text-xs text-gray-500">oleh {po.verified_by} · {po.verified_date ? formatDate(po.verified_date) : ''}</p>}
-                </div></>
-              ) : po.verification_status === 'Ditolak' ? (
-                <><XCircle className="w-5 h-5 text-red-500" />
-                <div>
-                  <span className="text-sm font-semibold text-red-700">Ditolak</span>
-                  {po.verification_note && <p className="text-xs text-gray-500">Alasan: {po.verification_note}</p>}
-                </div></>
-              ) : po.verification_status === 'Menunggu Verifikasi' ? (
-                <><Clock className="w-5 h-5 text-amber-500" />
-                <span className="text-sm font-semibold text-amber-700">Menunggu Verifikasi Pimpinan</span></>
-              ) : (
-                <><AlertCircle className="w-5 h-5 text-gray-400" />
-                <span className="text-sm font-semibold text-gray-600">Perlu Verifikasi</span></>
-              )}
-            </div>
-
-            {/* Actions: Staff */}
-            {!user?.is_super_admin && (po.verification_status === 'Perlu Verifikasi' || po.verification_status === 'Ditolak' || !po.verification_status) && (
-              <button
-                onClick={handleRequestVerification}
-                disabled={isRequestingVerif}
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 rounded-lg transition-colors"
-              >
-                {isRequestingVerif ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                Minta Verifikasi
-              </button>
-            )}
-
-            {/* Actions: Pimpinan */}
-            {user?.is_super_admin && po.verification_status === 'Menunggu Verifikasi' && (
-              <button
-                onClick={() => navigate('/verifikasi?tab=po')}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
-              >
-                Buka Halaman Verifikasi →
-              </button>
-            )}
-          </div>
+          <VerificationStatusBanner
+            doc={po}
+            docType="po_out"
+            onRequestVerification={handleRequestVerification}
+            isRequesting={isRequestingVerif}
+            onOpenVerifyPage={() => navigate('/verifikasi?tab=po')}
+          />
         </div>
       </div>
 
@@ -258,33 +230,7 @@ export default function PODetail() {
       <div className="bg-white max-w-[860px] min-w-[760px] print:min-w-0 mx-auto text-[12pt] relative overflow-hidden z-0" id="po-doc">
 
         {/* Watermark & footer — absolute on screen, fixed on print */}
-        <img className="print-wm-tl" src="/watermark.png" alt="" />
-        <img className="print-wm-br" src="/watermark.png" alt="" />
-        <div className="print-page-footer">
-          <img src="/watermark2.png" alt="Logo" style={{height:'28px', opacity:0.85}} />
-          <div className="text-right text-[7.5pt] text-gray-700 leading-tight flex flex-col gap-0.5">
-            <div className="flex items-center justify-end gap-1.5">
-              <span>HO: Citra Grand City – Tropical Valley - SB06/11 - Palembang – Sumatera Selatan</span>
-              <MapPin className="w-3 h-3 text-red-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>RO: Jl. Bratang Gede I No. 8 – Surabaya – Jawa Timur</span>
-              <MapPin className="w-3 h-3 text-red-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>+62-823-3587-8789, +62-857-3292-9919</span>
-              <Phone className="w-3 h-3 text-green-600" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>morganpowerindo@gmail.com</span>
-              <Mail className="w-3 h-3 text-blue-500" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <span>morgan_powerindo</span>
-              <AtSign className="w-3 h-3 text-pink-600" />
-            </div>
-          </div>
-        </div>
+        <DocumentWatermarkFooter docType="po_out" />
 
         <table className="w-full" style={{borderCollapse:'collapse'}}>
 
@@ -491,30 +437,42 @@ export default function PODetail() {
                     </div>
 
                     {/* Signature & QR */}
-                    <div className="flex justify-between items-end text-[12pt]">
-                      <div className="flex flex-col items-center gap-1">
-                        {po.verification_status === 'Terverifikasi' ? (
-                          <>
-                            <div className="w-28 h-28 border border-gray-200 p-1 bg-white overflow-hidden">
-                              <img src={qrUrl} alt="QR Code" className="w-full h-full object-contain" />
-                            </div>
-                            <p className="text-[10pt] text-gray-400">Scan untuk verifikasi</p>
-                          </>
-                        ) : (
-                          <div className="w-28 h-28 border-2 border-dashed border-gray-300 flex items-center justify-center p-2 text-center text-[10px] text-gray-400">
-                            Menunggu Verifikasi
+                    {(() => {
+                      const verifSummary = getDocVerificationSummary(po, 'po_out', docSettings, users);
+                      const signer = resolveSigner('po_out', docSettings, users, company);
+                      return (
+                        <div className="flex justify-between items-end text-[12pt]">
+                          <div className="flex flex-col items-center gap-1">
+                            {verifSummary.isFullyVerified ? (
+                              qrUrl ? (
+                                <>
+                                  <div className="w-28 h-28 border border-gray-200 p-1 bg-white overflow-hidden">
+                                    <img src={qrUrl} alt="QR Code" className="w-full h-full object-contain" />
+                                  </div>
+                                  <p className="text-[10pt] text-gray-400">Scan untuk verifikasi</p>
+                                </>
+                              ) : (
+                                <div className="w-28 h-28 border-2 border-dashed border-gray-300 flex items-center justify-center p-2 text-center text-[10px] text-gray-400">
+                                  No. WA QR belum diatur
+                                </div>
+                              )
+                            ) : (
+                              <div className="w-28 h-28 border-2 border-dashed border-gray-300 flex items-center justify-center p-2 text-center text-[10px] text-gray-400">
+                                Menunggu Verifikasi
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
 
-                      <div className="text-gray-800 text-center" style={{ minWidth: '200px' }}>
-                        <p>Regards,</p>
-                        <p className="font-semibold text-gray-900 mt-0.5">{companyName}</p>
-                        <div style={{ height: '110px' }}></div>
-                        <p className="font-bold text-gray-900 underline">{company?.leader_name || 'Admin'}</p>
-                        <p className="text-gray-700 mt-0.5">{company?.admin_position || 'Staff'}</p>
-                      </div>
-                    </div>
+                          <div className="text-gray-800 text-center" style={{ minWidth: '200px' }}>
+                            <p>Regards,</p>
+                            <p className="font-semibold text-gray-900 mt-0.5">{companyName}</p>
+                            <div style={{ height: '110px' }}></div>
+                            <p className="font-bold text-gray-900 underline">{signer.name}</p>
+                            {signer.position && <p className="text-gray-700 mt-0.5">{signer.position}</p>}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                 </div>

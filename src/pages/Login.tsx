@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogIn, Loader2, Lock, User, Eye, EyeOff, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui';
@@ -14,6 +14,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [setupCheckError, setSetupCheckError] = useState('');
   const [error, setError] = useState('');
   const [loginAttempts, setLoginAttempts] = useState(0);
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
@@ -22,21 +23,27 @@ export default function Login() {
   const MAX_ATTEMPTS = 5;
   const LOCK_DURATION_MS = 2 * 60 * 1000; // 2 menit
 
-  useEffect(() => {
-    const checkSetupStatus = async () => {
-      try {
-        const res = await fetchApi('checkSetup', 'GET', {});
-        if (!res.isSetupComplete) {
-          navigate('/setup', { replace: true });
-        } else {
-          setChecking(false);
-        }
-      } catch (err) {
+  const checkSetupStatus = useCallback(async () => {
+    setChecking(true);
+    setSetupCheckError('');
+    try {
+      const res = await fetchApi('checkSetup', 'GET', {});
+      if (!res?.isSetupComplete) {
+        navigate('/setup', { replace: true });
+      } else {
         setChecking(false);
       }
-    };
-    checkSetupStatus();
+    } catch (err: any) {
+      setSetupCheckError(
+        err?.message || 'Tidak dapat terhubung ke Google Apps Script. Pastikan deployment Web App aktif dan akses diset ke "Anyone".'
+      );
+      setChecking(false);
+    }
   }, [navigate]);
+
+  useEffect(() => {
+    void checkSetupStatus();
+  }, [checkSetupStatus]);
 
   // Countdown timer for locked state
   useEffect(() => {
@@ -110,6 +117,28 @@ export default function Login() {
       </div>
 
       <div className="mt-8 mx-auto w-full max-w-[360px]">
+        {setupCheckError && (
+          <div className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs space-y-2">
+            <div className="font-semibold">Gagal memeriksa status database</div>
+            <p>{setupCheckError}</p>
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => void checkSetupStatus()}
+                className="font-semibold text-amber-900 underline"
+              >
+                Coba Lagi
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/setup')}
+                className="font-semibold text-blue-700 underline"
+              >
+                Buka Halaman Setup
+              </button>
+            </div>
+          </div>
+        )}
         <div className="bg-white py-8 px-5 shadow-xl rounded-2xl sm:px-10 border border-gray-100">
           <form className="space-y-6" onSubmit={handleLogin}>
             <div>

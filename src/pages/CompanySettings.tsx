@@ -10,9 +10,6 @@ interface CompanyForm {
   short_name: string;
   address: string;
   email: string;
-  phone: string;
-  leader_name: string;
-  admin_position: string;
   bank_name: string;
   bank_account_name: string;
   bank_account_number: string;
@@ -31,9 +28,6 @@ export default function CompanySettings() {
       short_name: '',
       address: '',
       email: '',
-      phone: '',
-      leader_name: '',
-      admin_position: '',
       bank_name: '',
       bank_account_name: '',
       bank_account_number: ''
@@ -47,9 +41,6 @@ export default function CompanySettings() {
         short_name: company.short_name || '',
         address: company.address || '',
         email: company.email || '',
-        phone: company.phone || '',
-        leader_name: company.leader_name || '',
-        admin_position: company.admin_position || '',
         bank_name: company.bank_name || '',
         bank_account_name: company.bank_account_name || '',
         bank_account_number: company.bank_account_number || ''
@@ -212,7 +203,7 @@ export default function CompanySettings() {
 
           {/* Contact Section */}
           <div>
-            <h3 className="text-sm font-semibold text-gray-900 uppercase tracking-wider mb-4">Kontak & Admin</h3>
+            <h3 className="text-sm font-semibold text-gray-900 uppercase tracking-wider mb-4">Kontak Perusahaan</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <FormField label="Email" required>
                 <Controller
@@ -220,33 +211,6 @@ export default function CompanySettings() {
                   control={control}
                   rules={{ required: true }}
                   render={({ field }) => <input {...field} type="email" className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" placeholder="info@sourcequo.co.id" />}
-                />
-              </FormField>
-
-              <FormField label="Telepon" required>
-                <Controller
-                  name="phone"
-                  control={control}
-                  rules={{ required: true }}
-                  render={({ field }) => <input {...field} className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" placeholder="021-1234567" />}
-                />
-              </FormField>
-
-              <FormField label="Nama Pimpinan (Penandatangan Quotation)" required>
-                <Controller
-                  name="leader_name"
-                  control={control}
-                  rules={{ required: true }}
-                  render={({ field }) => <input {...field} className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" placeholder="Budi Santoso" />}
-                />
-              </FormField>
-
-              <FormField label="Posisi Pimpinan / Admin" required>
-                <Controller
-                  name="admin_position"
-                  control={control}
-                  rules={{ required: true }}
-                  render={({ field }) => <input {...field} className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" placeholder="Staff Operasional" />}
                 />
               </FormField>
             </div>
