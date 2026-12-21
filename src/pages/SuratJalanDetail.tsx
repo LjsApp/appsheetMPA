@@ -42,7 +42,7 @@ export default function SuratJalanDetail() {
       document.title = `${cName}_${String(sj.sj_number).replace(/\//g, '_')}`;
       return () => { document.title = 'SAPP'; };
     }
-  }, [company?.name, sj?.sj_number]);
+  }, [company, sj]);
 
   const isLoading = loadingSJ || loadingPo || loadingCompany || loadingItems || loadingUsers || loadingDocSettings;
 

@@ -11,20 +11,166 @@ const getSheet = (sheetName) => {
   return sheet;
 }
 
+// ─── Cache berchunk ──────────────────────────────────────────────────────────
+// CacheService membatasi ~100KB per key. Data besar dipecah ke beberapa key
+// dan disatukan kembali melalui key meta ("#<jumlah_chunk>").
+const CACHE_MAX_CHUNK_ = 90000;
+const CACHE_TTL_SECONDS_ = 300; // 5 menit
+const CACHE_MAX_CHUNKS_ = 200;  // batas aman jumlah key per sheet
+
+const cacheGetAllBatched_ = (cache, keys) => {
+  const out = {};
+  for (let i = 0; i < keys.length; i += 100) {
+    const res = cache.getAll(keys.slice(i, i + 100));
+    for (const k in res) {
+      if (Object.prototype.hasOwnProperty.call(res, k)) out[k] = res[k];
+    }
+  }
+  return out;
+};
+
+const readCachedRecords_ = (cacheKey) => {
+  try {
+    const cache = CacheService.getScriptCache();
+    const meta = cache.get(cacheKey);
+    if (!meta) return null;
+    // Data kecil tersimpan langsung sebagai JSON array (diawali '[')
+    if (meta.charAt(0) !== '#') {
+      try { return JSON.parse(meta); } catch (e) { return null; }
+    }
+    // Data besar: meta "#<jumlah>" lalu digabung kembali
+    const count = parseInt(meta.substring(1), 10);
+    if (!count || isNaN(count) || count > CACHE_MAX_CHUNKS_) return null;
+    const keys = [];
+    for (let i = 0; i < count; i++) keys.push(cacheKey + '__' + i);
+    const parts = cacheGetAllBatched_(cache, keys);
+    let joined = '';
+    for (let i = 0; i < count; i++) {
+      const part = parts[cacheKey + '__' + i];
+      if (part === undefined || part === null) return null; // chunk hilang/kedaluwarsa
+      joined += part;
+    }
+    try { return JSON.parse(joined); } catch (e) { return null; }
+  } catch (e) {
+    return null;
+  }
+};
+
+const writeCachedRecords_ = (cacheKey, jsonString) => {
+  try {
+    const cache = CacheService.getScriptCache();
+    const oldMeta = cache.get(cacheKey);
+    // Bersihkan chunk lama bila jumlah berubah
+    if (oldMeta && oldMeta.charAt(0) === '#') {
+      const oldCount = parseInt(oldMeta.substring(1), 10);
+      if (oldCount && !isNaN(oldCount)) {
+        const oldKeys = [];
+        for (let i = 0; i < oldCount; i++) oldKeys.push(cacheKey + '__' + i);
+        cache.removeAll(oldKeys);
+      }
+    }
+    if (jsonString.length < CACHE_MAX_CHUNK_) {
+      cache.put(cacheKey, jsonString, CACHE_TTL_SECONDS_);
+      return;
+    }
+    const count = Math.ceil(jsonString.length / CACHE_MAX_CHUNK_);
+    if (count > CACHE_MAX_CHUNKS_) return; // terlalu besar, lewati cache
+    const map = {};
+    for (let i = 0; i < count; i++) {
+      map[cacheKey + '__' + i] = jsonString.substring(i * CACHE_MAX_CHUNK_, (i + 1) * CACHE_MAX_CHUNK_);
+    }
+    cache.putAll(map, CACHE_TTL_SECONDS_);
+    cache.put(cacheKey, '#' + count, CACHE_TTL_SECONDS_); // meta ditulis terakhir
+  } catch (e) {}
+};
+
 const clearCache = (sheetName) => {
   try {
-    CacheService.getScriptCache().remove('sheet_data_' + sheetName);
+    const cache = CacheService.getScriptCache();
+    const cacheKey = 'sheet_data_' + sheetName;
+    const meta = cache.get(cacheKey);
+    if (meta && meta.charAt(0) === '#') {
+      const count = parseInt(meta.substring(1), 10);
+      if (count && !isNaN(count)) {
+        const keys = [];
+        for (let i = 0; i < count; i++) keys.push(cacheKey + '__' + i);
+        cache.removeAll(keys);
+      }
+    }
+    cache.remove(cacheKey);
   } catch (e) {}
 }
 
-const getRecords = (sheetName) => {
-  const cache = CacheService.getScriptCache();
-  const cacheKey = 'sheet_data_' + sheetName;
-  const cached = cache.get(cacheKey);
-  
-  if (cached) {
-    try { return JSON.parse(cached); } catch (e) {}
+// ─── Password hashing (SHA-256 + salt) ───────────────────────────────────────
+// Format baru : "sha256$<salt>$<iterations>$<hash>" (iterasi HMAC-SHA256)
+// Format lama : "sha256$<salt>$<hash>" (single-pass, tetap didukung untuk verifikasi)
+const PASSWORD_HASH_PREFIX = 'sha256';
+const PASSWORD_HASH_ITERATIONS = 10000;
+
+const toHex_ = (bytes) => bytes.map(function (b) {
+  return ('0' + ((b + 256) % 256).toString(16)).slice(-2);
+}).join('');
+
+// Hash lama (single-pass) - dipertahankan hanya untuk verifikasi hash yang sudah tersimpan
+const hashPassword_ = (password, salt) => {
+  return toHex_(Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    salt + '::' + password,
+    Utilities.Charset.UTF_8
+  ));
+};
+
+// Hash kuat: iterasi HMAC-SHA256 (key stretching) untuk memperlambat brute force
+const hashPasswordStrong_ = (password, salt, iterations) => {
+  var rounds = iterations > 0 ? iterations : PASSWORD_HASH_ITERATIONS;
+  var digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    salt + '::' + password,
+    Utilities.Charset.UTF_8
+  );
+  for (var i = 0; i < rounds; i++) {
+    digest = Utilities.computeHmacSha256Signature(digest, salt);
   }
+  return toHex_(digest);
+};
+
+// Format baru: sha256$salt$iterations$hash  (format lama: sha256$salt$hash)
+const createPasswordHash_ = (password) => {
+  const salt = Utilities.getUuid();
+  return PASSWORD_HASH_PREFIX + '$' + salt + '$' + PASSWORD_HASH_ITERATIONS + '$' +
+    hashPasswordStrong_(password, salt, PASSWORD_HASH_ITERATIONS);
+};
+
+const isPasswordHashed_ = (stored) => {
+  return typeof stored === 'string' && stored.indexOf(PASSWORD_HASH_PREFIX + '$') === 0;
+};
+
+const isPasswordHashStrong_ = (stored) => {
+  return isPasswordHashed_(stored) && String(stored).split('$').length >= 4;
+};
+
+// Verifikasi password; mendukung plaintext lama & hash format lama
+const verifyPassword_ = (password, stored) => {
+  if (isPasswordHashed_(stored)) {
+    const parts = String(stored).split('$');
+    if (parts.length >= 4) {
+      const salt = parts[1];
+      const iterations = Number(parts[2]) || PASSWORD_HASH_ITERATIONS;
+      const expected = parts[3];
+      return hashPasswordStrong_(password, salt, iterations) === expected;
+    }
+    const salt = parts[1];
+    const expected = parts[2];
+    return hashPassword_(password, salt) === expected;
+  }
+  // Legacy: password masih plaintext
+  return String(stored) === String(password);
+};
+
+const getRecords = (sheetName) => {
+  const cacheKey = 'sheet_data_' + sheetName;
+  const cached = readCachedRecords_(cacheKey);
+  if (cached) return cached;
 
   const sheet = getSheet(sheetName);
   const data = sheet.getDataRange().getValues();
@@ -33,7 +179,7 @@ const getRecords = (sheetName) => {
   const headers = data[0];
   const rows = data.slice(1);
   
-  return rows.map((row, index) => {
+  const result = rows.map((row, index) => {
     let obj = {};
     headers.forEach((header, i) => {
       let val = row[i];
@@ -49,11 +195,7 @@ const getRecords = (sheetName) => {
   });
   
   try {
-    const jsonString = JSON.stringify(result);
-    // Cache limits to 100KB.
-    if (jsonString.length < 90000) {
-      cache.put(cacheKey, jsonString, 300); // 5 minutes
-    }
+    writeCachedRecords_(cacheKey, JSON.stringify(result));
   } catch (e) {}
   
   return result;
@@ -61,7 +203,7 @@ const getRecords = (sheetName) => {
 
 const addRecord = (sheetName, record) => {
   const lock = LockService.getScriptLock();
-  try { lock.waitLock(10000); } catch (e) { throw new Error('Sistem sedang sibuk. Silakan coba lagi.'); }
+  try { lock.waitLock(10000); } catch (e) { throw appError_('Sistem sedang sibuk. Silakan coba lagi.'); }
   
   try {
     const sheet = getSheet(sheetName);
@@ -101,13 +243,13 @@ const addRecord = (sheetName, record) => {
 
 const updateRecord = (sheetName, idField, record) => {
   const lock = LockService.getScriptLock();
-  try { lock.waitLock(10000); } catch (e) { throw new Error('Sistem sedang sibuk. Silakan coba lagi.'); }
+  try { lock.waitLock(10000); } catch (e) { throw appError_('Sistem sedang sibuk. Silakan coba lagi.'); }
 
   try {
     const sheet = getSheet(sheetName);
     let lastCol = sheet.getLastColumn();
     const data = sheet.getDataRange().getValues();
-    if (data.length <= 1) throw new Error("No data found to update");
+    if (data.length <= 1) throw appError_("No data found to update");
     
     let headers = data[0];
     const idIndex = headers.indexOf(idField);
@@ -130,7 +272,7 @@ const updateRecord = (sheetName, idField, record) => {
       }
     }
     
-    if (rowIndex === -1 || isNaN(rowIndex)) throw new Error(`Record with ${idField}=${recordId} not found`);
+    if (rowIndex === -1 || isNaN(rowIndex)) throw appError_(`Record with ${idField}=${recordId} not found`);
     
     // Check for new columns
     const recordKeys = Object.keys(record);
@@ -161,7 +303,7 @@ const updateRecord = (sheetName, idField, record) => {
 
 const deleteRecord = (sheetName, idField, idValue) => {
   const lock = LockService.getScriptLock();
-  try { lock.waitLock(10000); } catch (e) { throw new Error('Sistem sedang sibuk. Silakan coba lagi.'); }
+  try { lock.waitLock(10000); } catch (e) { throw appError_('Sistem sedang sibuk. Silakan coba lagi.'); }
 
   try {
     const sheet = getSheet(sheetName);
@@ -170,7 +312,7 @@ const deleteRecord = (sheetName, idField, idValue) => {
     
     const headers = data[0];
     const idIndex = headers.indexOf(idField);
-    if (idIndex === -1) throw new Error(`ID field ${idField} not found in headers`);
+    if (idIndex === -1) throw appError_(`ID field ${idField} not found in headers`);
     
     let rowIndex = -1;
     for (let i = 1; i < data.length; i++) {

@@ -65,7 +65,7 @@ export function calculateNeracaGrandTotal(items: NeracaItem[], detailData: Parti
   }, 0);
 
   const discPct = Number(detail.disc) || 0;
-  const ppnPct = Number(detail.ppn) ?? 11;
+  const ppnPct = Number(detail.ppn);
   const jualAfterDisc = jualTotal * (1 - discPct / 100);
   const ppn = jualAfterDisc * (ppnPct / 100);
   const grandTotal = jualAfterDisc + ppn;

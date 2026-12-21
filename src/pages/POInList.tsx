@@ -1,30 +1,41 @@
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import { Trash2, Loader2, Plus, Download, Edit } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import AddPoInModal from '@/components/AddPoInModal';
 import EditPoInModal from '@/components/EditPoInModal';
 import TableToolbar from '@/components/TableToolbar';
-import { usePoIns, useDeletePoIn, useSuratJalan } from '@/hooks/useData';
+import { usePoInsPaged, usePoInQuotationIds, useDeletePoIn, useSuratJalan } from '@/hooks/useData';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { formatDate } from '@/lib/utils';
 import type { POIn } from '@/types';
 import { useAuthStore } from '@/store/authStore';
 
 export default function POInList() {
   const user = useAuthStore(state => state.user);
-  const { data: poIns = [], isLoading, refetch } = usePoIns();
-  const { data: suratJalanList = [] } = useSuratJalan();
-  const usedPoIds = new Set(suratJalanList.map(sj => sj.po_in_id).filter(Boolean));
-  
-  const deletePoIn = useDeletePoIn();
-  
   const [search, setSearch] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
+
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const { data, isLoading, refetch } = usePoInsPaged({
+    search: debouncedSearch || undefined,
+    limit: rowsPerPage,
+    offset: (currentPage - 1) * rowsPerPage,
+  });
+  const poIns = data?.items ?? [];
+  const total = data?.total ?? 0;
+
+  const { data: suratJalanList = [] } = useSuratJalan();
+  const usedPoIds = new Set(suratJalanList.map(sj => sj.po_in_id).filter(Boolean));
+
+  const deletePoIn = useDeletePoIn();
+
   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; id: string | null; title: string }>({ isOpen: false, id: null, title: '' });
   const [editModal, setEditModal] = useState<{ isOpen: boolean; poIn: POIn | null }>({ isOpen: false, poIn: null });
   const [showAddModal, setShowAddModal] = useState(false);
-  const usedPoInQuotationIds = new Set(poIns.map(p => p.quotation_id).filter(Boolean));
+  const { data: poInQuotationIds = [] } = usePoInQuotationIds();
+  const usedPoInQuotationIds = new Set(poInQuotationIds.map(p => p.quotation_id).filter(Boolean) as string[]);
 
   const handleDelete = (id: string, poInNumber: string) => {
     setDeleteModal({ isOpen: true, id, title: `Hapus PO In ${poInNumber}` });
@@ -40,18 +51,7 @@ export default function POInList() {
     setEditModal({ isOpen: true, poIn: po });
   };
 
-  const filtered = useMemo(() => {
-    const s = search.toLowerCase();
-    return poIns.filter(p =>
-      !s ||
-      (p.po_in_number || '').toLowerCase().includes(s) ||
-      (p.judul || '').toLowerCase().includes(s) ||
-      (p.customer_name || '').toLowerCase().includes(s)
-    );
-  }, [poIns, search]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / rowsPerPage));
-  const paginated = filtered.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  const totalPages = Math.max(1, Math.ceil(total / rowsPerPage));
 
   const getDocs = (p: POIn): { name: string; url: string }[] => {
     try {
@@ -89,7 +89,7 @@ export default function POInList() {
           onSearchChange={v => { setSearch(v); setCurrentPage(1); }}
           rowsPerPage={rowsPerPage}
           onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
-          totalRows={filtered.length}
+          totalRows={total}
           searchPlaceholder="Cari nomor PO, judul, customer, atau PIC..."
         />
 
@@ -112,7 +112,7 @@ export default function POInList() {
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-100">
-                {paginated.length === 0 ? (
+                {poIns.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-16 text-center">
                       <div className="flex flex-col items-center gap-3">
@@ -124,7 +124,7 @@ export default function POInList() {
                     </td>
                   </tr>
                 ) : (
-                  paginated.map(p => {
+                  poIns.map(p => {
                     const docs = getDocs(p);
                     
                     return (

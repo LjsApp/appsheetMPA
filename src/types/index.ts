@@ -186,6 +186,10 @@ export interface PurchaseOrder {
   verifications?: string; // JSON array of VerifierApproval
   created_date: string;
   updated_date: string;
+  // Field denormalisasi dari PO In (dikirim server untuk pencarian & tampilan).
+  _customer_name?: string;
+  _judul_po?: string;
+  _po_in_number?: string;
 }
 
 export interface SuratJalan {
@@ -451,6 +455,26 @@ export interface AppUser {
   phone?: string; // No HP format Indonesia (+62...)
   status: 'Active' | 'Inactive';
   created_date?: string;
+}
+
+export interface AuditLog {
+  id: string;
+  timestamp: string;
+  user_id: string;
+  user_name: string;
+  action: string;
+  target: string;
+  detail: string;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  // Untuk paginasi level grup: jumlah baris total (opsional).
+  total_items?: number;
 }
 
 // ==================== DOCUMENT SETTINGS ====================

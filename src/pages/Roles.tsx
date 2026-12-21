@@ -4,6 +4,7 @@ import { useRoles, useSaveRole } from '@/hooks/useData';
 import { Loader2, Plus, Pencil, Shield, X, CheckSquare, Square } from 'lucide-react';
 import type { Role } from '@/types';
 import { toast } from '@/store/toastStore';
+import { generateId } from '@/lib/utils';
 
 const ALL_PAGES = [
   { label: 'Dashboard Umum', path: '/' },
@@ -92,7 +93,7 @@ export default function Roles() {
     try {
       const cleanPaths = selectedPaths.filter(p => !SUPER_ADMIN_ONLY_PATHS.includes(p));
       const payload: Partial<Role> = {
-        ...(editingRole?.id ? { id: editingRole.id } : { id: `ROLE-${Date.now()}`, created_date: new Date().toISOString() }),
+        ...(editingRole?.id ? { id: editingRole.id } : { id: generateId('ROLE'), created_date: new Date().toISOString() }),
         role_name: roleName.trim(),
         is_super_admin: isEditingSuperAdmin,
         status: isEditingSuperAdmin ? 'Active' : status,

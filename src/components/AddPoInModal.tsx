@@ -3,6 +3,7 @@ import { Upload, X, FileText } from 'lucide-react';
 import Modal from '@/components/Modal';
 import { Button } from '@/components/ui';
 import { useNeracaQuotations, useSavePoIn, useUploadFile, useInquiries, useNeracas, useSaveInquiry } from '@/hooks/useData';
+import { generateId } from '@/lib/utils';
 
 interface AddPoInModalProps {
   isOpen: boolean;
@@ -55,7 +56,7 @@ export default function AddPoInModal({ isOpen, onClose, onSuccess, usedQuotation
     setIsGenerating(true);
     try {
       // 1. Upload PO In documents
-      const poInId = `POIN-${Date.now()}`;
+      const poInId = generateId('POIN');
       const uploadedDocs: { name: string; url: string }[] = [];
       let fileIdx = 1;
       const custName = selectedQt.customer_name || selectedQt.customer_id || '';
@@ -63,7 +64,7 @@ export default function AddPoInModal({ isOpen, onClose, onSuccess, usedQuotation
         const ext = file.name.includes('.') ? file.name.split('.').pop() : '';
         const dateObj = new Date();
         const dateStr = `${String(dateObj.getDate()).padStart(2, '0')}.${String(dateObj.getMonth() + 1).padStart(2, '0')}.${dateObj.getFullYear()}`;
-        const safePoNum = String(poInNumber).replace(/[\/\\?%*:|"<>]/g, '_');
+        const safePoNum = String(poInNumber).replace(/[/\\?%*:|"<>]/g, '_');
         const finalFilename = `${safePoNum}_dok${fileIdx}_${dateStr}${ext ? '.' + ext : ''}`;
 
         const base64 = await new Promise<string>((resolve, reject) => {

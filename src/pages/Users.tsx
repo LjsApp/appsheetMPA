@@ -8,6 +8,7 @@ import {
   isValidIndonesianPhone,
   normalizeIndonesianPhoneDigits,
   toIndonesianPhoneStorage,
+  generateId,
 } from '@/lib/utils';
 import { toast } from '@/store/toastStore';
 
@@ -90,7 +91,7 @@ export default function Users() {
     setIsSaving(true);
     try {
       const payload: Partial<AppUser> = {
-        ...(editingUser?.id ? { id: editingUser.id } : { id: `USR-${Date.now()}`, created_date: new Date().toISOString() }),
+        ...(editingUser?.id ? { id: editingUser.id } : { id: generateId('USR'), created_date: new Date().toISOString() }),
         name: name.trim(),
         email: email.trim(),
         phone: toIndonesianPhoneStorage(normalizedPhone),

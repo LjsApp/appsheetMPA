@@ -6,7 +6,7 @@ import DocumentWatermarkFooter from "@/components/DocumentWatermarkFooter";
 import VerificationStatusBanner from "@/components/VerificationStatusPanel";
 import { useInternalLetters, useSaveInternalLetter, useVendors, usePoIns, usePurchaseOrders, useCompany, useVendorDiscounts, useNeracaItems, useUploadFile, useSaveNotification, useNotifications, useUsers, useDocumentSettings, useAllNeracaQuotations } from "@/hooks/useData";
 import { useAuthStore } from "@/store/authStore";
-import { formatCurrency, formatDate, getDriveImageUrl, formatDeliveryTime } from "@/lib/utils";
+import { formatCurrency, formatDate, getDriveImageUrl, formatDeliveryTime, generateId } from "@/lib/utils";
 import { generateAndUploadPdf } from "@/lib/pdfGenerator";
 import { applyVerifierApproval, applyVerifierRejection, isUserVerifierFor, resetVerificationOnRequest, resolveQuotationCreator, resolveSigner } from "@/lib/documentSettings";
 
@@ -91,20 +91,22 @@ export default function InternalLetterDetail() {
 
   const letterDate = letter?.tanggal ? formatDate(letter.tanggal) : formatDate(new Date().toISOString());
 
-  // Reset modal state when letter changes
-  useEffect(() => {
+  // Reset modal state saat berpindah letter (id berubah)
+  const [prevLetterId, setPrevLetterId] = useState(id);
+  if (id !== prevLetterId) {
+    setPrevLetterId(id);
     setBuktiFile(null);
     setUploadedBuktiUrl(null);
     setVerifNote('');
     setRejectNote('');
-  }, [id]);
+  }
 
   useEffect(() => {
     if (letter && company) {
       document.title = `${companyName}_${letter.internal_letter_number}`;
       return () => { document.title = "SAPP"; };
     }
-  }, [letter?.internal_letter_number, company?.name]);
+  }, [letter, companyName, company]);
 
   const handleRequestVerification = async () => {
     if (!letter) return;
@@ -131,7 +133,7 @@ export default function InternalLetterDetail() {
       if (reqState.notifyUserIds.length > 0) {
         try {
           await saveNotification.mutateAsync({
-            id: Date.now().toString(),
+            id: generateId('NOTIF'),
             from_user_id: user?.id || 'system',
             from_user_name: user?.name || 'System',
             to_user_id: reqState.notifyUserIds.join(','),
@@ -220,7 +222,7 @@ export default function InternalLetterDetail() {
         }
 
         await saveNotification.mutateAsync({
-          id: Date.now().toString(),
+          id: generateId('NOTIF'),
           from_user_id: user?.id || 'system',
           from_user_name: user?.name || 'Verifikator',
           to_user_id: targetUserId,
@@ -265,7 +267,7 @@ export default function InternalLetterDetail() {
         }
 
         await saveNotification.mutateAsync({
-          id: Date.now().toString(),
+          id: generateId('NOTIF'),
           from_user_id: user?.id || 'pimpinan',
           from_user_name: user?.name || 'Pimpinan',
           to_user_id: targetUserId,

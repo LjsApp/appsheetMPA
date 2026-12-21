@@ -4,8 +4,9 @@ import { Loader2, Receipt, Plus, X, Trash2, Printer, Pencil, SendHorizonal, Badg
 import { PageHeader, Button } from '@/components/ui';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import TableToolbar from '@/components/TableToolbar';
-import { useInvoices, useSaveInvoice, useDeleteInvoice, usePoIns, useCustomers, useCompany, fetchApi, useSaveNotification, useUsers, useUploadFile, useInquiries, useSaveInquiry, useNeracas, useNeracaQuotations, useDocumentSettings } from '@/hooks/useData';
-import { formatDate, getDriveImageUrl } from '@/lib/utils';
+import { useInvoicesPaged, useInvoicePoInIds, useSaveInvoice, useDeleteInvoice, usePoIns, useCustomers, useCompany, fetchApi, useSaveNotification, useUsers, useUploadFile, useInquiries, useSaveInquiry, useNeracas, useNeracaQuotations, useDocumentSettings } from '@/hooks/useData';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { formatDate, getDriveImageUrl, generateId } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
 import { buildInitialVerificationState, resetVerificationOnRequest } from '@/lib/documentSettings';
 import { VerificationVerifierList } from '@/components/VerificationStatusPanel';
@@ -13,9 +14,35 @@ import SearchableSelect from '@/components/SearchableSelect';
 import { toast } from '@/store/toastStore';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
 
+// Helper di scope modul agar pemanggilan impure tidak dilakukan di dalam scope komponen
+function makeInvoiceId(): string {
+  return generateId('INV');
+}
+
+function makeTimestampId(): string {
+  return generateId('ROW');
+}
+
 export default function Invoices() {
   const navigate = useNavigate();
-  const { data: invoices = [], isLoading: loadingInv } = useInvoices();
+  const [searchTerm, setSearchTerm] = useState('');
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('Semua');
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
+  const { data: invoicesData, isLoading: loadingInv } = useInvoicesPaged({
+    search: debouncedSearch || undefined,
+    paymentStatus: paymentStatusFilter === 'Semua' ? undefined : paymentStatusFilter,
+    limit: rowsPerPage,
+    offset: (currentPage - 1) * rowsPerPage,
+  });
+  const invoices = useMemo(() => invoicesData?.items ?? [], [invoicesData]);
+  const total = invoicesData?.total ?? 0;
+  const { data: invoicePoInIds = [] } = useInvoicePoInIds();
+  const usedPoInIds = useMemo(
+    () => new Set(invoicePoInIds.map(i => i.po_in_id).filter(Boolean) as string[]),
+    [invoicePoInIds]
+  );
   const { data: poIns = [], isLoading: loadingPo } = usePoIns();
   const { data: customers = [] } = useCustomers();
   const { data: company } = useCompany();
@@ -32,9 +59,6 @@ export default function Invoices() {
   const { data: neracas = [] } = useNeracas();
   const { data: quotations = [] } = useNeracaQuotations();
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [currentPage, setCurrentPage] = useState(1);
   const [showModal, setShowModal] = useState(false);
   const [editModal, setEditModal] = useState<{ isOpen: boolean; invoice: typeof invoices[0] | null }>({ isOpen: false, invoice: null });
   
@@ -43,7 +67,6 @@ export default function Invoices() {
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
   const [paymentFile, setPaymentFile] = useState<File | null>(null);
   const [paymentNote, setPaymentNote] = useState('');
-  const [paymentStatusFilter, setPaymentStatusFilter] = useState('Semua');
   const [selectedPoId, setSelectedPoId] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().split('T')[0]);
@@ -103,7 +126,7 @@ export default function Invoices() {
     try {
       const initVerif = buildInitialVerificationState('invoice', user, docSettings, users);
       const data = {
-        id: `INV-${Date.now()}`,
+        id: makeInvoiceId(),
         po_in_id: po.id,
         invoice_number: invoiceNumber,
         invoice_date: invoiceDate,
@@ -122,7 +145,7 @@ export default function Invoices() {
       if (initVerif.notifyUserIds.length > 0) {
         try {
           await saveNotification.mutateAsync({
-            id: Date.now().toString(),
+            id: makeTimestampId(),
             from_user_id: user?.id || 'system',
             from_user_name: user?.name || 'System',
             to_user_id: initVerif.notifyUserIds.join(','),
@@ -293,7 +316,7 @@ export default function Invoices() {
         ...(reqState.verified_by ? { verified_by: reqState.verified_by, verified_date: reqState.verified_date } : {}),
         updated_date: new Date().toISOString()
       });
-    } catch (e) {
+    } catch {
       alert('Gagal mengubah status Invoice');
       setRequestingVerificationId(null);
       return;
@@ -302,7 +325,7 @@ export default function Invoices() {
     if (reqState.notifyUserIds.length > 0) {
       try {
         await saveNotification.mutateAsync({
-          id: Date.now().toString(),
+          id: makeTimestampId(),
           from_user_id: user?.id || 'system',
           from_user_name: user?.name || 'System',
           to_user_id: reqState.notifyUserIds.join(','),
@@ -356,24 +379,10 @@ export default function Invoices() {
         no_po: po?.po_in_number || '-',
         judul_po: po?.judul || '-',
       };
-    }).filter(item => {
-      if (paymentStatusFilter !== 'Semua') {
-        const isLunas = item.payment_status === 'Lunas';
-        if (paymentStatusFilter === 'Lunas' && !isLunas) return false;
-        if (paymentStatusFilter === 'Belum Dibayar' && isLunas) return false;
-      }
-      if (!searchTerm) return true;
-      const term = searchTerm.toLowerCase();
-      return (
-        item.invoice_number?.toLowerCase().includes(term) ||
-        item.customer_name.toLowerCase().includes(term) ||
-        item.no_po.toLowerCase().includes(term)
-      );
     });
-  }, [invoices, poIns, searchTerm, paymentStatusFilter]);
+  }, [invoices, poIns]);
 
-  const totalPages = Math.max(1, Math.ceil(dataWithDetails.length / rowsPerPage));
-  const paginatedData = dataWithDetails.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  const totalPages = Math.max(1, Math.ceil(total / rowsPerPage));
 
   const selectedPo = poIns.find(p => p.id === selectedPoId);
 
@@ -382,7 +391,7 @@ export default function Invoices() {
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg flex flex-col max-h-[92vh] overflow-hidden">
         <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
           <h2 className="text-base font-semibold text-gray-900">{isEdit ? 'Edit Invoice' : 'Tambah Invoice'}</h2>
-          <button onClick={() => { isEdit ? setEditModal({ isOpen: false, invoice: null }) : setShowModal(false); resetModal(); }} className="p-1.5 hover:bg-gray-100 rounded-full transition-colors">
+          <button onClick={() => { if (isEdit) { setEditModal({ isOpen: false, invoice: null }); } else { setShowModal(false); } resetModal(); }} className="p-1.5 hover:bg-gray-100 rounded-full transition-colors">
             <X className="w-4 h-4 text-gray-500" />
           </button>
         </div>
@@ -392,7 +401,7 @@ export default function Invoices() {
               <label className="block text-xs font-medium text-gray-700 mb-1.5">Pilih PO In</label>
               <SearchableSelect
                 options={poIns.map(po => {
-                  const isUsed = invoices.some(inv => inv.po_in_id === po.id);
+                  const isUsed = usedPoInIds.has(po.id);
                   return {
                     value: po.id,
                     label: `${po.po_in_number || po.id} — ${po.customer_name}${isUsed ? ' (Sudah dibuat)' : ''}`,
@@ -474,7 +483,7 @@ export default function Invoices() {
           )}
         </div>
         <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-gray-100 flex justify-end gap-3 shrink-0">
-          <Button variant="secondary" onClick={() => { isEdit ? setEditModal({ isOpen: false, invoice: null }) : setShowModal(false); resetModal(); }}>Batal</Button>
+          <Button variant="secondary" onClick={() => { if (isEdit) { setEditModal({ isOpen: false, invoice: null }); } else { setShowModal(false); } resetModal(); }}>Batal</Button>
           <Button
             variant="primary"
             onClick={isEdit ? handleEdit : handleCreate}
@@ -632,7 +641,7 @@ export default function Invoices() {
     <div className="space-y-6">
       <PageHeader
         title="Invoice"
-        subtitle={`${invoices.length} Invoice`}
+        subtitle={`${total} Invoice`}
         action={
           <Button variant="primary" onClick={() => { resetModal(); setShowModal(true); }}>
             <Plus className="w-4 h-4" />
@@ -647,12 +656,12 @@ export default function Invoices() {
           onSearchChange={v => { setSearchTerm(v); setCurrentPage(1); }}
           rowsPerPage={rowsPerPage}
           onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
-          totalRows={dataWithDetails.length}
+          totalRows={total}
           searchPlaceholder="Cari No Invoice, Customer..."
         >
           <select
             value={paymentStatusFilter}
-            onChange={(e) => setPaymentStatusFilter(e.target.value)}
+            onChange={(e) => { setPaymentStatusFilter(e.target.value); setCurrentPage(1); }}
             className="w-full sm:w-auto px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white font-medium text-gray-700"
           >
             <option value="Semua">Semua Status Bayar</option>
@@ -663,7 +672,7 @@ export default function Invoices() {
 
         {isLoading ? (
           <div className="py-12 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
-        ) : paginatedData.length === 0 ? (
+        ) : dataWithDetails.length === 0 ? (
           <div className="py-12 flex flex-col items-center justify-center text-gray-500">
             <Receipt className="w-12 h-12 text-gray-300 mb-3" />
             <p>Belum ada data Invoice.</p>
@@ -685,7 +694,7 @@ export default function Invoices() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {paginatedData.map(item => (
+                {dataWithDetails.map(item => (
                   <tr key={item.id} className="hover:bg-gray-50/50 transition-colors">
                     <td className="px-5 py-4 align-top border-r border-gray-100">
                       <div className="font-semibold text-gray-900">{item.customer_name}</div>

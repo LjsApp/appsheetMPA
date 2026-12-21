@@ -3,9 +3,10 @@ import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, Printer, Plus, Pencil, X, Upload, FileText, SendHorizonal } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
-import { usePurchaseOrders, usePoIns, useSavePurchaseOrder, useUploadFile, useSaveNotification, useVendors, useDocumentSettings, useUsers } from '@/hooks/useData';
+import { usePurchaseOrdersPaged, usePoIns, useSavePurchaseOrder, useUploadFile, useSaveNotification, useVendors, useDocumentSettings, useUsers } from '@/hooks/useData';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import type { PurchaseOrder, NeracaQuotation } from '@/types';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatCurrency, formatDate, generateId } from '@/lib/utils';
 import { resetVerificationOnRequest } from '@/lib/documentSettings';
 import { VerificationVerifierList } from '@/components/VerificationStatusPanel';
 import AddPoOutModal from '@/components/AddPoOutModal';
@@ -18,7 +19,6 @@ import { toast } from '@/store/toastStore';
 export default function PurchaseOrders() {
   const user = useAuthStore(state => state.user);
   const navigate = useNavigate();
-  const { data: purchaseOrders = [], isLoading: loadingPOs, refetch: refetchPOs } = usePurchaseOrders();
   const { data: poIns = [], isLoading: loadingPoIns } = usePoIns();
   const { data: vendors = [] } = useVendors();
   const { data: users = [] } = useUsers();
@@ -27,7 +27,6 @@ export default function PurchaseOrders() {
   
   const savePO = useSavePurchaseOrder();
   const saveNotification = useSaveNotification();
-  const isLoading = loadingPOs || loadingPoIns;
 
   const [requestingVerificationId, setRequestingVerificationId] = useState<string | null>(null);
 
@@ -36,6 +35,17 @@ export default function PurchaseOrders() {
   const [search, setSearch] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
+
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const { data, isLoading: loadingPOs, refetch: refetchPOs } = usePurchaseOrdersPaged({
+    search: debouncedSearch || undefined,
+    limit: rowsPerPage,
+    offset: (currentPage - 1) * rowsPerPage,
+  });
+  const purchaseOrders = useMemo(() => data?.items ?? [], [data]);
+  const total = data?.total ?? 0;
+  const totalRows = data?.total_items ?? total;
+  const isLoading = loadingPOs || loadingPoIns;
 
   // Edit modal state
   const [editModal, setEditModal] = useState<{ isOpen: boolean; po: PurchaseOrder | null }>({ isOpen: false, po: null });
@@ -186,7 +196,7 @@ export default function PurchaseOrders() {
         ...(reqState.verified_by ? { verified_by: reqState.verified_by, verified_date: reqState.verified_date } : {}),
         updated_date: new Date().toISOString()
       });
-    } catch (e) {
+    } catch {
       toast.error('Gagal mengubah status PO');
       setRequestingVerificationId(null);
       return;
@@ -195,7 +205,7 @@ export default function PurchaseOrders() {
     if (reqState.notifyUserIds.length > 0) {
       try {
         await saveNotification.mutateAsync({
-          id: Date.now().toString(),
+          id: generateId('NOTIF'),
           from_user_id: user?.id || 'system',
           from_user_name: user?.name || 'System',
           to_user_id: reqState.notifyUserIds.join(','),
@@ -214,36 +224,31 @@ export default function PurchaseOrders() {
     setRequestingVerificationId(null);
   };
 
+  // Data dari server sudah terpaginasi per GRUP (satu halaman = sejumlah grup).
+  // Kita hanya mengelompokkan ulang baris flat per quotation_id||id untuk rowSpan.
   const groupedPOs = useMemo(() => {
-    const groups = new Map<string, PurchaseOrder[]>();
+    const groups: PurchaseOrder[][] = [];
+    const indexByKey = new Map<string, number>();
     purchaseOrders.forEach(po => {
       const key = po.quotation_id || po.id;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(po);
+      let idx = indexByKey.get(key);
+      if (idx === undefined) {
+        idx = groups.length;
+        indexByKey.set(key, idx);
+        groups.push([]);
+      }
+      groups[idx].push(po);
     });
-    return Array.from(groups.values());
+    return groups;
   }, [purchaseOrders]);
 
-  const filteredPoIns = useMemo(() => {
-    const s = search.toLowerCase();
-    if (!s) return groupedPOs;
-    return groupedPOs.filter(group =>
-      group.some(po =>
-        (po.po_number || '').toLowerCase().includes(s) ||
-        (po.vendor_name || '').toLowerCase().includes(s) ||
-        (poIns.find(p => p.quotation_id === po.quotation_id)?.customer_name || '').toLowerCase().includes(s)
-      )
-    );
-  }, [groupedPOs, search, poIns]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredPoIns.length / rowsPerPage));
-  const paginatedGroups = filteredPoIns.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  const totalPages = Math.max(1, Math.ceil(total / rowsPerPage));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="PO Out"
-        subtitle={`${purchaseOrders.length} PO Out`}
+        subtitle={`${totalRows} PO Out`}
         action={
           <Button onClick={() => setShowAddModal(true)} className="gap-2">
             <Plus className="w-4 h-4" />
@@ -258,7 +263,7 @@ export default function PurchaseOrders() {
           onSearchChange={v => { setSearch(v); setCurrentPage(1); }}
           rowsPerPage={rowsPerPage}
           onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
-          totalRows={filteredPoIns.reduce((acc, g) => acc + g.length, 0)}
+          totalRows={totalRows}
           searchPlaceholder="Cari customer, vendor, no. PO..."
         />
         {isLoading ? (
@@ -286,18 +291,21 @@ export default function PurchaseOrders() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {paginatedGroups.map((group) => {
+                {groupedPOs.map((group) => {
                   return group.map((po, index) => {
                     const poIn = poIns.find(p => p.quotation_id === po.quotation_id);
+                    const customerName = po._customer_name || poIn?.customer_name || '';
+                    const judulPo = po._judul_po || poIn?.judul || '';
+                    const poInNumber = po._po_in_number || poIn?.po_in_number || '';
 
                     return (
                       <tr key={po.id} className="hover:bg-gray-50/50 transition-colors">
                         {index === 0 && (
                           <td rowSpan={group.length} className="px-6 py-4 align-top border-r border-gray-100 bg-white">
                             <div className="flex flex-col">
-                              <span className="font-semibold text-gray-900">{poIn?.customer_name || '—'}</span>
-                              <span className="text-xs text-gray-500 font-medium truncate max-w-[200px]" title={poIn?.judul}>{poIn?.judul || '—'}</span>
-                              <span className="text-[11px] text-gray-400 font-mono mt-0.5">{poIn?.po_in_number || '—'}</span>
+                              <span className="font-semibold text-gray-900">{customerName || '—'}</span>
+                              <span className="text-xs text-gray-500 font-medium truncate max-w-[200px]" title={judulPo}>{judulPo || '—'}</span>
+                              <span className="text-[11px] text-gray-400 font-mono mt-0.5">{poInNumber || '—'}</span>
                             </div>
                           </td>
                         )}

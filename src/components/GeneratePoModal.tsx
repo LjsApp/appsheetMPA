@@ -11,6 +11,7 @@ import { generateAndUploadPdf } from '@/lib/pdfGenerator';
 import { buildInitialVerificationState } from '@/lib/documentSettings';
 import { useAuthStore } from '@/store/authStore';
 import type { NeracaQuotation, PurchaseOrder } from '@/types';
+import { generateId } from '@/lib/utils';
 
 interface GeneratePoModalProps {
   quotation: NeracaQuotation | null;
@@ -81,7 +82,7 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
     try {
       if (!skipPoInForm) {
         // 1. Upload PO In documents
-        const poInId = `POIN-${Date.now()}`;
+        const poInId = generateId('POIN');
         const uploadedDocs: { name: string; url: string }[] = [];
         for (const file of poInFiles) {
           const base64 = await new Promise<string>((resolve) => {
@@ -157,7 +158,7 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
           else if (vd.dp_nominal && vd.dp_nominal > 0) dpVal = vd.dp_nominal;
         }
 
-        const basePoId = `PO-${Date.now()}-${currentCounter}`;
+        const basePoId = generateId('PO');
         const initVerif = buildInitialVerificationState('po_out', user, docSettings, users);
         
         if (dpVal > 0) {
@@ -213,7 +214,7 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
           if (initVerif.notifyUserIds.length > 0) {
             try {
               await saveNotification.mutateAsync({
-                id: `${Date.now()}-${currentCounter}`,
+                id: generateId('NOTIF'),
                 from_user_id: user?.id || 'system',
                 from_user_name: user?.name || 'System',
                 to_user_id: initVerif.notifyUserIds.join(','),
@@ -253,7 +254,7 @@ export default function GeneratePoModal({ quotation, onClose, onSuccess, skipPoI
           if (initVerif.notifyUserIds.length > 0) {
             try {
               await saveNotification.mutateAsync({
-                id: `${Date.now()}-${currentCounter}`,
+                id: generateId('NOTIF'),
                 from_user_id: user?.id || 'system',
                 from_user_name: user?.name || 'System',
                 to_user_id: initVerif.notifyUserIds.join(','),

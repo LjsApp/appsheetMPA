@@ -3,7 +3,7 @@ import { Building2, Save, Upload, Loader2, X } from 'lucide-react';
 import { PageHeader, Button, FormField } from '@/components/ui';
 import { useCompany, useSaveCompany } from '@/hooks/useData';
 import { useForm, Controller } from 'react-hook-form';
-import { getDriveImageUrl } from '@/lib/utils';
+import { getDriveImageUrl, generateId } from '@/lib/utils';
 import { toast } from '@/store/toastStore';
 interface CompanyForm {
   name: string;
@@ -19,8 +19,13 @@ export default function CompanySettings() {
   const { data: company, isLoading } = useCompany();
   const saveCompany = useSaveCompany();
 
-  const [logoUrl, setLogoUrl] = useState<string>('');
+  const [logoOverride, setLogoOverride] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  // id fallback dibuat sekali saat mount (bukan saat render berulang)
+  const [fallbackCompanyId] = useState(() => generateId('CMP'));
+
+  // logoUrl diturunkan dari data perusahaan, kecuali user baru upload/hapus logo.
+  const logoUrl = logoOverride ?? (company?.logo_url || '');
 
   const { control, handleSubmit, reset } = useForm<CompanyForm>({
     defaultValues: {
@@ -45,7 +50,6 @@ export default function CompanySettings() {
         bank_account_name: company.bank_account_name || '',
         bank_account_number: company.bank_account_number || ''
       });
-      setLogoUrl(company.logo_url || '');
     }
   }, [company, reset]);
 
@@ -85,7 +89,7 @@ export default function CompanySettings() {
           
           // Convert to WebP for better compression
           const compressedBase64 = canvas.toDataURL('image/webp', 0.8);
-          setLogoUrl(compressedBase64);
+          setLogoOverride(compressedBase64);
           setIsUploading(false);
         };
         img.onerror = () => {
@@ -103,7 +107,7 @@ export default function CompanySettings() {
   const onSubmit = async (data: CompanyForm) => {
     try {
       await saveCompany.mutateAsync({
-        id: company?.id || `CMP-${Date.now()}`,
+        id: company?.id || fallbackCompanyId,
         ...data,
         logo_url: logoUrl,
         updated_date: new Date().toISOString()
@@ -138,7 +142,7 @@ export default function CompanySettings() {
                     <img src={getDriveImageUrl(logoUrl)} alt="Company Logo" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
                     <button 
                       type="button" 
-                      onClick={() => setLogoUrl('')}
+                      onClick={() => setLogoOverride('')}
                       className="absolute top-1 right-1 bg-white/80 p-1 rounded-full text-red-600 hover:bg-red-100"
                     >
                       <X className="w-4 h-4" />

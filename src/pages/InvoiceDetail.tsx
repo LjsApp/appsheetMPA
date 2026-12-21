@@ -6,7 +6,7 @@ import DocumentWatermarkFooter from '@/components/DocumentWatermarkFooter';
 import VerificationStatusBanner from '@/components/VerificationStatusPanel';
 import { useInvoices, usePoIns, useCompany, useCustomers, useNeracaItems, useNeracaDetail, useSaveInvoice, useSaveNotification, useDocumentSettings, useUsers } from '@/hooks/useData';
 import { useAuthStore } from '@/store/authStore';
-import { formatCurrency, formatDate, getDriveImageUrl } from '@/lib/utils';
+import { formatCurrency, formatDate, getDriveImageUrl, generateId } from '@/lib/utils';
 import { buildWhatsAppQrUrl, getDocVerificationSummary, resetVerificationOnRequest, resolveSigner } from '@/lib/documentSettings';
 import { calcBaseHargaJual } from '@/lib/neracaUtils';
 import type { NeracaDetail } from '@/types';
@@ -78,6 +78,49 @@ function DocHeaderKwitansi({ logoUrl, name, address, email }: { logoUrl?: string
   );
 }
 
+// Komponen tanda tangan & disclaimer dihoist ke scope modul agar tidak dibuat ulang saat render
+function Signature({ isFullyVerified, qrUrl, companyName, signer }: { isFullyVerified: boolean; qrUrl: string; companyName: string; signer: { name: string; position: string } }) {
+  return (
+    <div className="flex justify-between items-end mt-8 text-[12pt]">
+      <div className="flex flex-col items-center gap-1">
+        {isFullyVerified ? (
+          qrUrl ? (
+            <>
+              <div className="w-24 h-24 border border-gray-200 p-1 bg-white overflow-hidden">
+                <img src={qrUrl} alt="QR Code" className="w-full h-full object-contain" />
+              </div>
+              <p className="text-[9pt] text-gray-400">Scan untuk verifikasi</p>
+            </>
+          ) : (
+            <div className="w-24 h-24 border-2 border-dashed border-gray-300 flex items-center justify-center p-2 text-center text-[9px] text-gray-400">
+              No. WA QR belum diatur
+            </div>
+          )
+        ) : (
+          <div className="w-24 h-24 border-2 border-dashed border-gray-300 flex items-center justify-center p-2 text-center text-[9px] text-gray-400">
+            Menunggu Verifikasi
+          </div>
+        )}
+      </div>
+      <div className="text-gray-800 text-center" style={{ minWidth: '200px' }}>
+        <p>Hormat kami,</p>
+        <p className="font-semibold text-gray-900 mt-0.5">{companyName}</p>
+        <div style={{ height: '90px' }} />
+        <p className="font-bold text-gray-900 underline">{signer.name}</p>
+        {signer.position && <p className="text-gray-700 mt-0.5">{signer.position}</p>}
+      </div>
+    </div>
+  );
+}
+
+function Disclaimer({ companyName }: { companyName: string }) {
+  return (
+    <p className="text-[10pt] text-gray-600 italic leading-relaxed">
+      Dokumen ini dikeluarkan oleh Sistem Integrasi Data <span className="font-semibold">{companyName}</span> dan dinyatakan Sah dan Otentik bila disertai QR Code dan tidak memerlukan tanda tangan basah. Silahkan melakukan verifikasi dengan scan QR Code.
+    </p>
+  );
+}
+
 const DEFAULT_DETAIL: Partial<NeracaDetail> = { disc: 0, ppn: 11, un_cost: 0 };
 
 export default function InvoiceDetail() {
@@ -127,7 +170,7 @@ export default function InvoiceDetail() {
     const discPct = Number(d.disc) || 0;
     const jualAfterDisc = subtotal * (1 - discPct / 100);
     const discount = subtotal - jualAfterDisc;
-    const ppn = Number(d.ppn) ?? 11;
+    const ppn = Number(d.ppn);
     const tax_amount = jualAfterDisc * (ppn / 100);
     const grand_total = jualAfterDisc + tax_amount;
     const dpp = jualAfterDisc / 1.12; // DPP Nilai Lain approximation
@@ -137,7 +180,7 @@ export default function InvoiceDetail() {
   useEffect(() => {
     if (invoice) document.title = `Invoice_${invoice.invoice_number}`;
     return () => { document.title = 'SAPP'; };
-  }, [invoice?.invoice_number]);
+  }, [invoice]);
 
   const handleRequestVerification = async () => {
     if (!invoice) return;
@@ -156,7 +199,7 @@ export default function InvoiceDetail() {
       if (reqState.notifyUserIds.length > 0) {
         try {
           await saveNotification.mutateAsync({
-            id: Date.now().toString(),
+            id: generateId('NOTIF'),
             from_user_id: user?.id || 'system',
             from_user_name: user?.name || 'System',
             to_user_id: reqState.notifyUserIds.join(','),
@@ -206,44 +249,6 @@ export default function InvoiceDetail() {
 
   const verifSummary = getDocVerificationSummary(invoice, 'invoice', docSettings, users);
   const signer = resolveSigner('invoice', docSettings, users, company);
-
-  const Signature = () => (
-    <div className="flex justify-between items-end mt-8 text-[12pt]">
-      <div className="flex flex-col items-center gap-1">
-        {verifSummary.isFullyVerified ? (
-          qrUrl ? (
-            <>
-              <div className="w-24 h-24 border border-gray-200 p-1 bg-white overflow-hidden">
-                <img src={qrUrl} alt="QR Code" className="w-full h-full object-contain" />
-              </div>
-              <p className="text-[9pt] text-gray-400">Scan untuk verifikasi</p>
-            </>
-          ) : (
-            <div className="w-24 h-24 border-2 border-dashed border-gray-300 flex items-center justify-center p-2 text-center text-[9px] text-gray-400">
-              No. WA QR belum diatur
-            </div>
-          )
-        ) : (
-          <div className="w-24 h-24 border-2 border-dashed border-gray-300 flex items-center justify-center p-2 text-center text-[9px] text-gray-400">
-            Menunggu Verifikasi
-          </div>
-        )}
-      </div>
-      <div className="text-gray-800 text-center" style={{ minWidth: '200px' }}>
-        <p>Hormat kami,</p>
-        <p className="font-semibold text-gray-900 mt-0.5">{companyName}</p>
-        <div style={{ height: '90px' }} />
-        <p className="font-bold text-gray-900 underline">{signer.name}</p>
-        {signer.position && <p className="text-gray-700 mt-0.5">{signer.position}</p>}
-      </div>
-    </div>
-  );
-
-  const Disclaimer = () => (
-    <p className="text-[10pt] text-gray-600 italic leading-relaxed">
-      Dokumen ini dikeluarkan oleh Sistem Integrasi Data <span className="font-semibold">{companyName}</span> dan dinyatakan Sah dan Otentik bila disertai QR Code dan tidak memerlukan tanda tangan basah. Silahkan melakukan verifikasi dengan scan QR Code.
-    </p>
-  );
 
   return (
     <div className="space-y-5 pb-20">
@@ -392,12 +397,12 @@ export default function InvoiceDetail() {
                     </div>
 
                     <div className="mb-4">
-                      <Disclaimer />
+                      <Disclaimer companyName={companyName} />
                     </div>
 
                     <p className="mb-3 text-gray-800">Demikian permohonan ini kami sampaikan, atas perhatian dan kerjasamanya kami ucapkan terima kasih.</p>
 
-                    <Signature />
+                    <Signature isFullyVerified={verifSummary.isFullyVerified} qrUrl={qrUrl} companyName={companyName} signer={signer} />
                   </div>
                 </td></tr>
               </tbody>
@@ -515,10 +520,10 @@ export default function InvoiceDetail() {
 
                     <div className="break-inside-avoid">
                       <div className="mb-6">
-                        <Disclaimer />
+                        <Disclaimer companyName={companyName} />
                       </div>
 
-                      <Signature />
+                      <Signature isFullyVerified={verifSummary.isFullyVerified} qrUrl={qrUrl} companyName={companyName} signer={signer} />
                     </div>
                   </div>
                 </td></tr>

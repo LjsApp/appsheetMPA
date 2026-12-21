@@ -10,6 +10,7 @@ import type { Customer, PIC } from '@/types';
 import { useForm } from 'react-hook-form';
 import { useCustomers, useSaveCustomer, useDeleteCustomer, usePics, useSavePic, useDeletePic, useUploadFile } from '@/hooks/useData';
 import { toast } from '@/store/toastStore';
+import { generateId } from '@/lib/utils';
 
 export default function Customers() {
   const [activeTab, setActiveTab] = useState<'customers' | 'pics'>('customers');
@@ -39,6 +40,9 @@ export default function Customers() {
 
   const customerForm = useForm<Customer>();
   const picForm = useForm<PIC>();
+  // watch() react-hook-form tidak dapat dianalisis React Compiler.
+  // oxlint-disable-next-line react/incompatible-library
+  const picCustomerId = picForm.watch('customer_id');
 
   const filteredCustomers = useMemo(() => {
     return customers.filter(c =>
@@ -106,7 +110,7 @@ export default function Customers() {
         });
 
         payload.npwp = uploadedUrl;
-      } catch (error) {
+      } catch {
         toast.error('Gagal mengunggah file NPWP. Silakan coba lagi.');
         return;
       }
@@ -115,7 +119,7 @@ export default function Customers() {
     if (!editingCustomerId) {
       payload = {
         ...payload,                 // <-- pakai payload (sudah berisi npwp URL), bukan data
-        id: `CUS-ID-${Date.now()}`,
+        id: generateId('CUS'),
         status: 'Active',
         created_date: new Date().toISOString().split('T')[0],
         updated_date: new Date().toISOString().split('T')[0],
@@ -192,7 +196,7 @@ export default function Customers() {
     if (!editingPicId) {
       payload = {
         ...payload,
-        id: `PIC-${Date.now()}`,
+        id: generateId('PIC'),
       };
     }
     
@@ -465,7 +469,7 @@ export default function Customers() {
             <FormField label="Customer / Perusahaan" required error={picForm.formState.errors.customer_id?.message}>
               <SearchableSelect
                 options={customers.map(c => ({ value: c.id, label: `${c.company_name} ${c.code ? `(${c.code})` : ''}` }))}
-                value={picForm.watch('customer_id') || ''}
+                value={picCustomerId || ''}
                 onChange={(val) => {
                   picForm.setValue('customer_id', val, { shouldValidate: true });
                 }}

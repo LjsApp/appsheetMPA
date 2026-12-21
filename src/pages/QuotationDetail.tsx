@@ -69,7 +69,7 @@ export default function QuotationDetail() {
     const subtotal = calculatedItems.reduce((sum, item) => sum + item.total, 0);
     const discPct = Number(d.disc) || 0;
     const jualAfterDisc = subtotal * (1 - discPct / 100);
-    const ppn = Number(d.ppn) ?? 11;
+    const ppn = Number(d.ppn);
     const tax_amount = jualAfterDisc * (ppn / 100);
     const grand_total = jualAfterDisc + tax_amount;
     return { subtotal, discPct, jualAfterDisc, ppn, tax_amount, grand_total };
@@ -93,7 +93,7 @@ export default function QuotationDetail() {
         document.title = 'SAPP'; // reset on unmount
       };
     }
-  }, [company?.name, quotation?.quotation_number]);
+  }, [company?.name, quotation]);
 
   useEffect(() => {
     if (!isLoadingQt && !isLoadingItems && !isLoadingCompany && !isLoadingUsers && !isLoadingDocSettings && quotation) {

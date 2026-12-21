@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2, Loader2, Save, Edit2, Eye, Settings, Lock, AlertTriangle } from 'lucide-react';
 import { Button, FormField } from '@/components/ui';
@@ -11,7 +11,7 @@ import {
   DEFAULT_DETAIL, calcBaseHargaJual,
   getOngkirVK, getOngkirKC, getDifficultyValue
 } from '@/lib/neracaUtils';
-import { formatDeliveryTime } from '@/lib/utils';
+import { formatDeliveryTime, generateId } from '@/lib/utils';
 import {
   useNeracas, useNeracaDetail, useSaveNeracaDetail,
   useNeracaItems, useSaveNeracaItem, useDeleteNeracaItem,
@@ -34,16 +34,24 @@ function fmt(n: number) {
   return new Intl.NumberFormat('id-ID').format(Math.round(n));
 }
 
+// Helper di scope modul agar pembuatan nilai impure tidak dilakukan di dalam scope komponen
+function makeItemId(): string {
+  return generateId('ITM');
+}
+
 function ThousandInput({ value, onChange, className, placeholder, min = 0, isFloat = false, disabled = false }: { value: any, onChange: (v: number | '') => void, className?: string, placeholder?: string, min?: number, isFloat?: boolean, disabled?: boolean }) {
-  const formatStr = (val: any) => {
+  const formatStr = useCallback((val: any) => {
     if (val === undefined || val === null || val === '') return '';
     return isFloat ? String(val) : new Intl.NumberFormat('id-ID').format(Number(val));
-  };
-  const [localVal, setLocalVal] = useState(formatStr(value));
+  }, [isFloat]);
+  const [localVal, setLocalVal] = useState(() => formatStr(value));
+  const [lastValue, setLastValue] = useState(value);
 
-  useEffect(() => {
+  // Sinkronkan tampilan saat nilai dari luar berubah, tanpa setState di dalam effect
+  if (value !== lastValue) {
+    setLastValue(value);
     setLocalVal(formatStr(value));
-  }, [value]);
+  }
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isFloat) {
@@ -79,14 +87,15 @@ export default function NeracaDetail() {
   // --- Detail (ongkir settings) ---
   const { data: detailData, isLoading: isLoadingDetail } = useNeracaDetail(neracaId!);
   const saveDetail = useSaveNeracaDetail();
-  const [detail, setDetail] = useState<Partial<NeracaDetailType>>(DEFAULT_DETAIL);
+  const [detail, setDetail] = useState<Partial<NeracaDetailType>>(detailData ?? DEFAULT_DETAIL);
   const [detailDirty, setDetailDirty] = useState(false);
+  const [syncedDetailData, setSyncedDetailData] = useState(detailData);
 
-  useEffect(() => {
-    if (detailData) {
-      setDetail(detailData);
-    }
-  }, [detailData]);
+  // Sinkronkan detail saat data dari server berubah, tanpa setState di dalam effect
+  if (detailData !== syncedDetailData) {
+    setSyncedDetailData(detailData);
+    setDetail(detailData ?? DEFAULT_DETAIL);
+  }
 
   const updateDetail = (key: keyof NeracaDetailType, val: number | '') => {
     setDetail(prev => ({ ...prev, [key]: val }));
@@ -100,7 +109,7 @@ export default function NeracaDetail() {
       updated_date: new Date().toISOString().split('T')[0],
     };
     if (!payload.id) {
-      payload.id = `DET-${Date.now()}`;
+      payload.id = generateId('DET');
     }
     saveDetail.mutate(payload, { onSuccess: () => setDetailDirty(false) });
   };
@@ -170,7 +179,7 @@ export default function NeracaDetail() {
     const existing = (vendorDiscounts || []).find(d => d.vendor_id === vendorDiscountModalId);
 
     const payload = {
-      id: existing ? existing.id : `VD-${Date.now()}`,
+      id: existing ? existing.id : generateId('VD'),
       neraca_id: neracaId!,
       vendor_id: vendorDiscountModalId,
       vendor_name: vendor?.vendor_name || vendorDiscountModalId,
@@ -230,7 +239,7 @@ export default function NeracaDetail() {
       qty: Number(data.qty) || 1,
       harga_beli: Number(data.harga_beli) || 0,
       berat: Number(data.berat) || 0,
-      id: editingItemId || `ITM-${Date.now()}`,
+      id: editingItemId || makeItemId(),
       created_date: editingItemId ? data.created_date : new Date().toISOString().split('T')[0],
       updated_date: new Date().toISOString().split('T')[0]
     };
@@ -258,7 +267,7 @@ export default function NeracaDetail() {
     const jualTotal = calculatedItems.reduce((sum, item) => sum + item.hj, 0);
     const totalBerat = calculatedItems.reduce((sum, item) => sum + (Number(item.berat) || 0), 0);
     const discPct = Number(detail.disc) || 0;
-    const ppnPct = Number(detail.ppn) ?? 11;
+    const ppnPct = Number(detail.ppn);
     const jualAfterDisc = jualTotal * (1 - discPct / 100);
     const ppn = jualAfterDisc * (ppnPct / 100);
     const grandTotal = jualAfterDisc + ppn;

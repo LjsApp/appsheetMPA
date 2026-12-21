@@ -4,7 +4,8 @@ import { Loader2, FileText, Plus, X, Trash2, Printer, Edit2 } from 'lucide-react
 import { PageHeader, Button } from '@/components/ui';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import TableToolbar from '@/components/TableToolbar';
-import { useSuratJalan, useSaveSuratJalan, usePoIns, useDeleteSuratJalan, fetchApi, useUploadFile, useCustomers } from '@/hooks/useData';
+import { useSuratJalanPaged, useSuratJalanPoInIds, useSaveSuratJalan, usePoIns, useDeleteSuratJalan, fetchApi, useUploadFile, useCustomers } from '@/hooks/useData';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import type { POIn } from '@/types';
 import { useAuthStore } from '@/store/authStore';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
@@ -12,10 +13,22 @@ import SearchableSelect from '@/components/SearchableSelect';
 import CameraUploadControls from '@/components/CameraUploadControls';
 import { prepareUploadPayload } from '@/lib/mobile';
 import { toast } from '@/store/toastStore';
+import { generateId } from '@/lib/utils';
 
 export default function SuratJalanList() {
   const navigate = useNavigate();
-  const { data: suratJalanList = [], isLoading: loadingSJ } = useSuratJalan();
+  const [searchTerm, setSearchTerm] = useState('');
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
+  const { data: sjData, isLoading: loadingSJ } = useSuratJalanPaged({
+    search: debouncedSearch || undefined,
+    limit: rowsPerPage,
+    offset: (currentPage - 1) * rowsPerPage,
+  });
+  const suratJalanList = useMemo(() => sjData?.items ?? [], [sjData]);
+  const total = sjData?.total ?? 0;
+  const { data: suratJalanPoInIds = [] } = useSuratJalanPoInIds();
   const { data: poIns = [], isLoading: loadingPo } = usePoIns();
   const { data: customers = [] } = useCustomers();
   const saveSJ = useSaveSuratJalan();
@@ -23,9 +36,6 @@ export default function SuratJalanList() {
   const deleteSJ = useDeleteSuratJalan();
   const user = useAuthStore(state => state.user);
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [currentPage, setCurrentPage] = useState(1);
   const [showModal, setShowModal] = useState(false);
   const [selectedPoId, setSelectedPoId] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -43,11 +53,11 @@ export default function SuratJalanList() {
   const parseResiData = (sj: any) => {
     if (sj.resi_data) {
       try {
-        return JSON.parse(sj.resi_data).map((r: any) => ({ ...r, id: r.id || Date.now().toString() + Math.random(), file: null }));
+        return JSON.parse(sj.resi_data).map((r: any) => ({ ...r, id: r.id || '', file: null }));
       } catch { return []; }
     }
     if (sj.no_resi || sj.ekspedisi || sj.upload_resi) {
-      return [{ id: Date.now().toString(), no_resi: sj.no_resi || '', ekspedisi: sj.ekspedisi || '', url: sj.upload_resi || '', file: null }];
+      return [{ id: '', no_resi: sj.no_resi || '', ekspedisi: sj.ekspedisi || '', url: sj.upload_resi || '', file: null }];
     }
     return [];
   };
@@ -70,10 +80,10 @@ export default function SuratJalanList() {
     }
   };
 
-  // Set of PO In IDs that already have a surat jalan
+  // Set of PO In IDs that already have a surat jalan (dari endpoint ringan).
   const usedPoIds = useMemo(
-    () => new Set(suratJalanList.map(sj => sj.po_in_id).filter(Boolean)),
-    [suratJalanList]
+    () => new Set(suratJalanPoInIds.map(sj => sj.po_in_id).filter(Boolean) as string[]),
+    [suratJalanPoInIds]
   );
 
   const dataWithDetails = useMemo(() => {
@@ -85,20 +95,10 @@ export default function SuratJalanList() {
         judul_po: po?.judul || '-',
         no_po: po?.po_in_number || '-',
       };
-    }).filter(item => {
-      if (!searchTerm) return true;
-      const term = searchTerm.toLowerCase();
-      return (
-        item.sj_number?.toLowerCase().includes(term) ||
-        item.customer_name.toLowerCase().includes(term) ||
-        item.judul_po.toLowerCase().includes(term) ||
-        item.no_po.toLowerCase().includes(term)
-      );
     });
-  }, [suratJalanList, poIns, searchTerm]);
+  }, [suratJalanList, poIns]);
 
-  const totalPages = Math.max(1, Math.ceil(dataWithDetails.length / rowsPerPage));
-  const paginatedData = dataWithDetails.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  const totalPages = Math.max(1, Math.ceil(total / rowsPerPage));
 
   const handleCreateSJ = async () => {
     if (!selectedPoId) return;
@@ -114,7 +114,7 @@ export default function SuratJalanList() {
       const pdfFilename = `PT MPA_${safeNum}${cCode ? `_${cCode}` : ''}.pdf`;
 
       const data = {
-        id: `SJ-${Date.now()}`,
+        id: generateId('SJ'),
         po_in_id: poIn.id,
         customer_id: poIn.customer_id,
         customer_name: poIn.customer_name,
@@ -153,7 +153,7 @@ export default function SuratJalanList() {
     <div className="space-y-6">
       <PageHeader
         title="Surat Jalan"
-        subtitle={`${suratJalanList.length} Delivery Order`}
+        subtitle={`${total} Delivery Order`}
         action={
           <Button variant="primary" onClick={() => setShowModal(true)}>
             <Plus className="w-4 h-4" />
@@ -168,13 +168,13 @@ export default function SuratJalanList() {
           onSearchChange={v => { setSearchTerm(v); setCurrentPage(1); }}
           rowsPerPage={rowsPerPage}
           onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
-          totalRows={dataWithDetails.length}
+          totalRows={total}
           searchPlaceholder="Cari No SJ, Customer, PO..."
         />
 
         {isLoading ? (
           <div className="py-12 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
-        ) : paginatedData.length === 0 ? (
+        ) : dataWithDetails.length === 0 ? (
           <div className="py-12 flex flex-col items-center justify-center text-gray-500">
             <FileText className="w-12 h-12 text-gray-300 mb-3" />
             <p>Belum ada data Surat Jalan.</p>
@@ -183,7 +183,7 @@ export default function SuratJalanList() {
         ) : (
           <>
             <div className="md:hidden divide-y divide-gray-100">
-              {paginatedData.map((item) => {
+              {dataWithDetails.map((item) => {
                 const resis = parseResiData(item);
                 return (
                   <div key={`m-sj-${item.id}`} className="p-4 space-y-2.5">
@@ -232,7 +232,7 @@ export default function SuratJalanList() {
                           if (cust?.warehouse_address) opts.push({ label: 'Alamat Gudang', value: cust.warehouse_address });
                           setAddressOptions(opts);
                           setEditDeliveryAddress((item.delivery_address as any) || opts[0]?.value || '');
-                          setEditResiList(parseResiData(item));
+                          setEditResiList(parseResiData(item).map((r: any) => ({ ...r, id: r.id || generateId('RESI') })));
                         }}
                         className="px-2.5 py-1.5 text-xs font-medium text-orange-600 bg-orange-50 rounded-lg flex items-center gap-1"
                       >
@@ -267,7 +267,7 @@ export default function SuratJalanList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {paginatedData.map((item) => (
+                {dataWithDetails.map((item) => (
                   <tr key={item.id} className="hover:bg-gray-50/50 transition-colors">
                     <td className="px-5 py-4 align-middle border-r border-gray-100 bg-white">
                       <div className="font-semibold text-gray-900">{item.customer_name}</div>
@@ -326,7 +326,7 @@ export default function SuratJalanList() {
                             setAddressOptions(opts);
                             
                             setEditDeliveryAddress((item.delivery_address as any) || opts[0]?.value || '');
-                            setEditResiList(parseResiData(item));
+                            setEditResiList(parseResiData(item).map((r: any) => ({ ...r, id: r.id || generateId('RESI') })));
                           }}
                           className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded transition-colors"
                           title="Edit Surat Jalan"
@@ -500,7 +500,7 @@ export default function SuratJalanList() {
               <div className="border-t md:border-t-0 md:border-l border-gray-100 pt-5 md:pt-0 md:pl-6">
                 <div className="flex items-center justify-between mb-3">
                   <label className="block text-xs font-semibold text-gray-900">Informasi Pengiriman / Resi</label>
-                  <Button variant="secondary" size="sm" onClick={() => setEditResiList([...editResiList, { id: Date.now().toString(), no_resi: '', ekspedisi: '', url: '', file: null }])}>
+                  <Button variant="secondary" size="sm" onClick={() => setEditResiList([...editResiList, { id: generateId('RESI'), no_resi: '', ekspedisi: '', url: '', file: null }])}>
                     <Plus className="w-3 h-3 mr-1" /> Tambah
                   </Button>
                 </div>
@@ -657,7 +657,7 @@ export default function SuratJalanList() {
 
                       setEditSjId(null);
                       toast.success('Surat Jalan berhasil diperbarui');
-                    } catch (e) {
+                    } catch {
                       toast.error('Gagal menyimpan Surat Jalan');
                     } finally {
                       setIsSavingEdit(false);

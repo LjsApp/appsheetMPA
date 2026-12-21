@@ -1,18 +1,24 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Trash2, Loader2, ChevronDown, ChevronRight, ExternalLink, Edit2 } from 'lucide-react';
 import { PageHeader, Button, FormField, Input } from '@/components/ui';
 import Modal from '@/components/Modal';
 import { useForm } from 'react-hook-form';
 import { FileCheck2, Copy } from 'lucide-react';
-import { useInquiries, useNeracas, useSaveNeraca, useDeleteNeraca, useDeleteInquiry, useNeracaQuotations, useDuplicateNeraca, usePurchaseOrders, usePoIns, useInvoices, useAllNeracaItems, useAllNeracaDetails } from '@/hooks/useData';
+import { useInquiriesPaged, useNeracas, useSaveNeraca, useDeleteNeraca, useDeleteInquiry, useNeracaQuotations, useDuplicateNeraca, usePurchaseOrders, usePoIns, useInvoices, useAllNeracaItems, useAllNeracaDetails } from '@/hooks/useData';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import TableToolbar from '@/components/TableToolbar';
 import type { Neraca } from '@/types';
-import { formatDate, formatCurrency } from '@/lib/utils';
+import { formatDate, formatCurrency, generateId } from '@/lib/utils';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import { useAuthStore } from '@/store/authStore';
 import { calculateNeracaGrandTotal } from '@/lib/neracaUtils';
 import { toast } from '@/store/toastStore';
+
+// Helper di scope modul agar pembuatan nilai impure tidak dilakukan di dalam scope komponen
+function makeNeracaId(): string {
+  return generateId('NER');
+}
 
 export default function Neracas() {
   const navigate = useNavigate();
@@ -25,7 +31,17 @@ export default function Neracas() {
   const [activeInquiryId, setActiveInquiryId] = useState<string | null>(null);
   const user = useAuthStore(state => state.user);
 
-  const { data: allInquiries = [], isLoading: isLoadingInq } = useInquiries();
+  // Status inquiry yang masuk tahap Neraca.
+  const NERACA_STAGES = 'Neraca,Quotation,PO,Invoice,Selesai';
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const { data: inquiriesData, isLoading: isLoadingInq } = useInquiriesPaged({
+    search: debouncedSearch || undefined,
+    status: NERACA_STAGES,
+    limit: rowsPerPage,
+    offset: (currentPage - 1) * rowsPerPage,
+  });
+  const allInquiries = inquiriesData?.items ?? [];
+  const totalInquiries = inquiriesData?.total ?? 0;
   const { data: neracas = [], isLoading: isLoadingNeracas } = useNeracas();
   const saveNeraca = useSaveNeraca();
   const deleteNeraca = useDeleteNeraca();
@@ -48,23 +64,7 @@ export default function Neracas() {
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<Neraca>();
 
-  const filteredInquiries = useMemo(() => {
-    const s = search.toLowerCase();
-    return allInquiries
-      .filter(i => ['Neraca', 'Quotation', 'PO', 'Invoice', 'Selesai'].includes(i.status || ''))
-      .filter(i =>
-        !s ||
-        (i.request_number || '').toLowerCase().includes(s) ||
-        (i.request_title || '').toLowerCase().includes(s) ||
-        (i.customer_name || '').toLowerCase().includes(s)
-      );
-  }, [allInquiries, search]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredInquiries.length / rowsPerPage));
-  const paginatedInquiries = filteredInquiries.slice(
-    (currentPage - 1) * rowsPerPage,
-    currentPage * rowsPerPage
-  );
+  const totalPages = Math.max(1, Math.ceil(totalInquiries / rowsPerPage));
 
   const toggleRow = (id: string) => {
     setExpandedRows(prev => ({ ...prev, [id]: !prev[id] }));
@@ -89,7 +89,7 @@ export default function Neracas() {
     if (!editingId) {
       payload = {
         ...payload,
-        id: `NER-${Date.now()}`,
+        id: makeNeracaId(),
         created_by: user?.name || '',
         created_date: new Date().toISOString().split('T')[0],
         updated_date: new Date().toISOString().split('T')[0],
@@ -156,7 +156,7 @@ export default function Neracas() {
           onSearchChange={v => { setSearch(v); setCurrentPage(1); }}
           rowsPerPage={rowsPerPage}
           onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
-          totalRows={filteredInquiries.length}
+          totalRows={totalInquiries}
           searchPlaceholder="Cari no permintaan, judul, customer..."
         />
         <div className="overflow-x-auto">
@@ -175,10 +175,10 @@ export default function Neracas() {
             <tbody className="divide-y divide-gray-50">
               {isLoadingInq ? (
                 <tr><td colSpan={7} className="p-8 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></td></tr>
-              ) : paginatedInquiries.length === 0 ? (
+              ) : allInquiries.length === 0 ? (
                 <tr><td colSpan={7} className="p-8 text-center text-gray-400">Belum ada inquiry di tahap Neraca.</td></tr>
               ) : (
-                paginatedInquiries.map(inq => {
+                allInquiries.map(inq => {
                   const isExpanded = expandedRows[inq.id];
                   const inqNeracas = neracas.filter(n => n.inquiry_id === inq.id);
                   return (

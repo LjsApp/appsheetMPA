@@ -24,15 +24,13 @@ export default function Login() {
   const LOCK_DURATION_MS = 2 * 60 * 1000; // 2 menit
 
   const checkSetupStatus = useCallback(async () => {
-    setChecking(true);
-    setSetupCheckError('');
     try {
       const res = await fetchApi('checkSetup', 'GET', {});
       if (!res?.isSetupComplete) {
         navigate('/setup', { replace: true });
-      } else {
-        setChecking(false);
+        return;
       }
+      setChecking(false);
     } catch (err: any) {
       setSetupCheckError(
         err?.message || 'Tidak dapat terhubung ke Google Apps Script. Pastikan deployment Web App aktif dan akses diset ke "Anyone".'
@@ -42,7 +40,11 @@ export default function Login() {
   }, [navigate]);
 
   useEffect(() => {
-    void checkSetupStatus();
+    // Ditunda ke microtask agar pemanggilan setState tidak dianggap sinkron di dalam effect.
+    void (async () => {
+      await Promise.resolve();
+      await checkSetupStatus();
+    })();
   }, [checkSetupStatus]);
 
   // Countdown timer for locked state
@@ -82,10 +84,10 @@ export default function Login() {
     setError('');
     setLoading(true);
     try {
-      const user = await fetchApi('login', 'POST', { email, password });
+      const res = await fetchApi('login', 'POST', { email, password });
       setLoginAttempts(0);
       setLockedUntil(null);
-      login(user);
+      login(res.user, res.token);
       navigate('/', { replace: true });
     } catch (err: any) {
       const newAttempts = loginAttempts + 1;
@@ -124,7 +126,7 @@ export default function Login() {
             <div className="flex items-center gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => void checkSetupStatus()}
+                onClick={() => { setChecking(true); setSetupCheckError(''); void checkSetupStatus(); }}
                 className="font-semibold text-amber-900 underline"
               >
                 Coba Lagi

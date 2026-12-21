@@ -20,6 +20,7 @@ import {
 import { generateAndUploadPdf } from "@/lib/pdfGenerator";
 import { buildInitialVerificationState, isUserVerifierFor } from "@/lib/documentSettings";
 import { prepareUploadPayload } from "@/lib/mobile";
+import { generateId } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/store/toastStore";
 
@@ -155,7 +156,7 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
           else if (vd.dp_nominal && vd.dp_nominal > 0) dpVal = vd.dp_nominal;
         }
 
-        const baseIlId = `IL-${Date.now()}-${vendor.id.slice(-4)}`;
+        const baseIlId = generateId('IL');
 
         if (dpVal > 0) {
           const ilDpId = baseIlId + "-DP";
@@ -269,7 +270,7 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
           if (initVerif.notifyUserIds.length > 0) {
             try {
               await saveNotification.mutateAsync({
-                id: `${Date.now()}-${counter}`,
+                id: generateId('NOTIF'),
                 from_user_id: user?.id || "system",
                 from_user_name: user?.name || "System",
                 to_user_id: initVerif.notifyUserIds.join(","),
@@ -324,7 +325,7 @@ export default function AddInternalLetterModal({ isOpen, onClose, onSuccess }: P
           if (initVerif.notifyUserIds.length > 0) {
             try {
               await saveNotification.mutateAsync({
-                id: `${Date.now()}-${counter}`,
+                id: generateId('NOTIF'),
                 from_user_id: user?.id || "system",
                 from_user_name: user?.name || "System",
                 to_user_id: initVerif.notifyUserIds.join(","),

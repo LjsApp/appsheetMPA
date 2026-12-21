@@ -10,6 +10,7 @@ import type { Vendor, PicVendor } from '@/types';
 import { useForm } from 'react-hook-form';
 import { useVendors, useSaveVendor, useDeleteVendor, usePicVendors, useSavePicVendor, useDeletePicVendor, useUploadFile } from '@/hooks/useData';
 import { toast } from '@/store/toastStore';
+import { generateId } from '@/lib/utils';
 
 export default function Vendors() {
   const [activeTab, setActiveTab] = useState<'vendors' | 'pics'>('vendors');
@@ -39,6 +40,9 @@ export default function Vendors() {
 
   const vendorForm = useForm<Vendor>();
   const picForm = useForm<PicVendor>();
+  // watch() react-hook-form tidak dapat dianalisis React Compiler.
+  // oxlint-disable-next-line react/incompatible-library
+  const picVendorId = picForm.watch('vendor_id');
 
   const filteredVendors = useMemo(() => vendors.filter(v =>
     (v.vendor_name || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -102,7 +106,7 @@ export default function Vendors() {
         });
 
         payload.npwp = uploadedUrl;
-      } catch (error) {
+      } catch {
         toast.error('Gagal mengunggah file NPWP. Silakan coba lagi.');
         return;
       }
@@ -111,7 +115,7 @@ export default function Vendors() {
     if (!editingVendorId) {
       payload = {
         ...payload,
-        id: `VEN-ID-${Date.now()}`,
+        id: generateId('VEN'),
         status: 'Active',
         created_date: new Date().toISOString().split('T')[0],
         updated_date: new Date().toISOString().split('T')[0],
@@ -187,7 +191,7 @@ export default function Vendors() {
     if (!editingPicId) {
       payload = {
         ...payload,
-        id: `PIC-VEN-${Date.now()}`,
+        id: generateId('PIC-VEN'),
       };
     }
     
@@ -505,7 +509,7 @@ export default function Vendors() {
           <FormField label="Perusahaan" required error={picForm.formState.errors.vendor_id?.message}>
             <SearchableSelect
               options={vendors.map(v => ({ value: v.id, label: `${v.vendor_name} ${v.code ? `(${v.code})` : ''}` }))}
-              value={picForm.watch('vendor_id') || ''}
+              value={picVendorId || ''}
               onChange={(val) => {
                 picForm.setValue('vendor_id', val, { shouldValidate: true });
               }}

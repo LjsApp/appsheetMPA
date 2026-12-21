@@ -22,21 +22,17 @@ import {
   CookingPot,
   DatabaseZap,
   SlidersHorizontal,
+  ScrollText,
   X
 } from 'lucide-react';
-import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
 import { useAuthStore } from '@/store/authStore';
+import { cn } from '@/lib/utils';
 import { useRoles, useUsers, useNotifications, useDocumentSettings, fetchApi } from '@/hooks/useData';
 import { isUserAnyVerifier } from '@/lib/documentSettings';
 import { unregisterAndroidPushToken } from '@/lib/mobile';
 import { toast } from '@/store/toastStore';
 import NotificationBell from '@/components/NotificationBell';
 import Toaster from '@/components/Toaster';
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
 
 // ─── Menu Structure ───────────────────────────────────────────────────────────
 type SubItem = { label: string; icon: React.ElementType; path: string };
@@ -138,7 +134,7 @@ export default function MainLayout() {
       const targets = String(n.to_user_id || '').split(',').map(s => s.trim());
       return Boolean(user?.id && targets.includes(user.id));
     }).length;
-  }, [notifications, user?.id, isVerifier]);
+  }, [notifications, user, isVerifier]);
 
   // Compute allowed paths for current user
   const allowedPaths = useMemo(() => {
@@ -157,7 +153,7 @@ export default function MainLayout() {
   const canAccess = (path: string) => {
     if (!user) return false;
     if (path === '/verifikasi') return isVerifier;
-    if (path === '/settings/users' || path === '/settings/roles' || path === '/settings/documents') return isSuperAdmin;
+    if (path === '/settings/users' || path === '/settings/roles' || path === '/settings/documents' || path === '/settings/audit-logs') return isSuperAdmin;
     if (isSuperAdmin) return true; // super admin
     if (allowedPaths === null || allowedPaths.includes(path)) return true;
     return false;
@@ -185,7 +181,8 @@ export default function MainLayout() {
     const isAdminOnlyPage =
       location.pathname.startsWith('/settings/users') ||
       location.pathname.startsWith('/settings/roles') ||
-      location.pathname.startsWith('/settings/documents');
+      location.pathname.startsWith('/settings/documents') ||
+      location.pathname.startsWith('/settings/audit-logs');
     if (isAdminOnlyPage && !isSuperAdmin) {
       navigate(allowedPaths[0] || '/', { replace: true });
       return;
@@ -207,17 +204,15 @@ export default function MainLayout() {
   }, [location.pathname, allowedPaths, roles, isSuperAdmin, isVerifier, loadingDocSettings, navigate]);
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
+  // Drawer mobile menyimpan pathname saat dibuka sehingga otomatis tertutup ketika
+  // rute berubah, tanpa perlu useEffect + setState.
+  const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null);
+  const isMobileOpen = mobileOpenPath === location.pathname;
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
     'Dokumen': true,
     'Purchase': true,
     'Settings': true,
   });
-
-  // Close mobile drawer when route changes
-  useEffect(() => {
-    setIsMobileOpen(false);
-  }, [location.pathname]);
 
   const showLabels = isSidebarOpen || isMobileOpen;
 
@@ -248,7 +243,7 @@ export default function MainLayout() {
       {isMobileOpen && (
         <div
           className="fixed inset-0 bg-black/40 backdrop-blur-[1px] z-[140] md:hidden print:hidden"
-          onClick={() => setIsMobileOpen(false)}
+          onClick={() => setMobileOpenPath(null)}
         />
       )}
 
@@ -267,7 +262,7 @@ export default function MainLayout() {
           </div>
           {isMobileOpen && (
             <button
-              onClick={() => setIsMobileOpen(false)}
+              onClick={() => setMobileOpenPath(null)}
               className="p-1.5 text-gray-500 hover:bg-gray-100 rounded-md md:hidden"
               aria-label="Tutup menu"
             >
@@ -475,6 +470,18 @@ export default function MainLayout() {
                 <SlidersHorizontal className={cn("w-5 h-5 flex-shrink-0", location.pathname === '/settings/documents' ? "text-blue-600" : "text-gray-400")} />
                 {showLabels && <span>Pengaturan Dokumen</span>}
               </Link>
+              <Link
+                to="/settings/audit-logs"
+                className={cn(
+                  "flex items-center rounded-md text-sm font-medium transition-colors w-full",
+                  showLabels ? "gap-3 px-3 py-2" : "justify-center p-2.5",
+                  location.pathname === '/settings/audit-logs' ? "bg-blue-50 text-blue-700" : "text-gray-700 hover:bg-gray-100 hover:text-gray-900"
+                )}
+                title={showLabels ? undefined : "Audit Log"}
+              >
+                <ScrollText className={cn("w-5 h-5 flex-shrink-0", location.pathname === '/settings/audit-logs' ? "text-blue-600" : "text-gray-400")} />
+                {showLabels && <span>Audit Log</span>}
+              </Link>
             </>
           )}
         </div>
@@ -486,7 +493,7 @@ export default function MainLayout() {
         <header className="min-h-14 sm:min-h-16 pt-safe bg-white border-b border-gray-200 flex items-center justify-between px-3 sm:px-6 shadow-sm z-[100] relative transition-all print:hidden shrink-0 gap-2">
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <button
-              onClick={() => setIsMobileOpen(true)}
+              onClick={() => setMobileOpenPath(location.pathname)}
               className="p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 rounded-md transition-colors md:hidden shrink-0"
               aria-label="Buka menu"
             >
@@ -645,7 +652,7 @@ export default function MainLayout() {
             ) : null}
             <button
               type="button"
-              onClick={() => setIsMobileOpen(true)}
+              onClick={() => setMobileOpenPath(location.pathname)}
               className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-gray-500 active:text-blue-600"
             >
               <Menu className="w-5 h-5" />

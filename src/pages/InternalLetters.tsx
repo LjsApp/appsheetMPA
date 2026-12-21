@@ -2,12 +2,13 @@ import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2, Printer, Plus, Pencil, SendHorizonal, X, FileText } from "lucide-react";
 import { PageHeader, Button } from "@/components/ui";
-import { useInternalLetters, useSaveInternalLetter, useDeleteInternalLetter, usePoIns, useVendors, useCompany, useSaveNotification, useUploadFile, useDocumentSettings, useUsers } from "@/hooks/useData";
+import { useInternalLettersPaged, useSaveInternalLetter, useDeleteInternalLetter, usePoIns, useVendors, useCompany, useSaveNotification, useUploadFile, useDocumentSettings, useUsers } from "@/hooks/useData";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { generateAndUploadPdf } from "@/lib/pdfGenerator";
 import { resetVerificationOnRequest, isUserVerifierFor } from "@/lib/documentSettings";
 import { VerificationVerifierList } from "@/components/VerificationStatusPanel";
 import { useAuthStore } from "@/store/authStore";
-import { formatCurrency, formatDate, getDriveImageUrl } from "@/lib/utils";
+import { formatCurrency, formatDate, getDriveImageUrl, generateId } from "@/lib/utils";
 import AddInternalLetterModal from "@/components/AddInternalLetterModal";
 import TableToolbar from "@/components/TableToolbar";
 import type { InternalLetter } from "@/types";
@@ -32,7 +33,18 @@ function TypeBadge({ type }: { type?: string }) {
 export default function InternalLetters() {
   const navigate = useNavigate();
   const user = useAuthStore(state => state.user);
-  const { data: letters = [], isLoading, refetch } = useInternalLetters();
+  const [search, setSearch] = useState("");
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const { data: ilData, isLoading, refetch } = useInternalLettersPaged({
+    search: debouncedSearch || undefined,
+    limit: rowsPerPage,
+    offset: (currentPage - 1) * rowsPerPage,
+  });
+  const letters = useMemo(() => ilData?.items ?? [], [ilData]);
+  const totalGroups = ilData?.total ?? 0;
+  const totalRows = ilData?.total_items ?? letters.length;
   const { data: poIns = [] } = usePoIns();
   const { data: vendors = [] } = useVendors();
   const { data: company } = useCompany();
@@ -44,9 +56,6 @@ export default function InternalLetters() {
   const uploadFile = useUploadFile();
 
   const [showAddModal, setShowAddModal] = useState(false);
-  const [search, setSearch] = useState("");
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [currentPage, setCurrentPage] = useState(1);
 
   const [editModal, setEditModal] = useState<{ isOpen: boolean; letter: InternalLetter | null }>({ isOpen: false, letter: null });
   const [editNumber, setEditNumber] = useState("");
@@ -82,7 +91,7 @@ export default function InternalLetters() {
       if (reqState.notifyUserIds.length > 0) {
         try {
           await saveNotification.mutateAsync({
-            id: Date.now().toString(),
+            id: generateId('NOTIF'),
             from_user_id: user?.id || 'system',
             from_user_name: user?.name || 'System',
             to_user_id: reqState.notifyUserIds.join(','),
@@ -192,26 +201,13 @@ export default function InternalLetters() {
     return Array.from(groups.values());
   }, [letters]);
 
-  const filteredGroups = useMemo(() => {
-    const q = search.toLowerCase();
-    if (!q) return groupedLetters;
-    return groupedLetters.filter(group =>
-      group.some(l =>
-        l.customer_name?.toLowerCase().includes(q) ||
-        l.internal_letter_number?.toLowerCase().includes(q) ||
-        l.vendor_name?.toLowerCase().includes(q)
-      )
-    );
-  }, [groupedLetters, search]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredGroups.length / rowsPerPage));
-  const paginatedGroups = filteredGroups.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  const totalPages = Math.max(1, Math.ceil(totalGroups / rowsPerPage));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Internal Letter"
-        subtitle={`${letters.length} Surat Pengajuan RAB`}
+        subtitle={`${totalRows} Surat Pengajuan RAB`}
         action={
           <Button onClick={() => setShowAddModal(true)} className="gap-2">
             <Plus className="w-4 h-4" />
@@ -226,7 +222,7 @@ export default function InternalLetters() {
           onSearchChange={s => { setSearch(s); setCurrentPage(1); }}
           rowsPerPage={rowsPerPage}
           onRowsPerPageChange={n => { setRowsPerPage(n); setCurrentPage(1); }}
-          totalRows={filteredGroups.reduce((acc, g) => acc + g.length, 0)}
+          totalRows={totalRows}
           searchPlaceholder="Cari customer, vendor, no. IL..."
         />
 
@@ -254,7 +250,7 @@ export default function InternalLetters() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {paginatedGroups.map((group) => {
+                {groupedLetters.map((group) => {
                   return group.map((letter, index) => {
                     let itemsCount = letter.jumlah_item || 0;
                     const poIn = poIns.find(p => p.id === letter.po_in_id);

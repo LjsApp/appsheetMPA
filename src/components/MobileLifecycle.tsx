@@ -38,25 +38,46 @@ export default function MobileLifecycle() {
 
     let disposed = false;
     let cleanup: (() => void) | undefined;
+    let resumeHandle: { remove: () => Promise<void> } | undefined;
 
-    void initAndroidPushNotifications({
-      user,
-      onNavigate: (path) => navigate(path),
-      onNotificationReceived: (title, body) => {
+    const setupPush = () => {
+      cleanup?.();
+      cleanup = undefined;
+      void initAndroidPushNotifications({
+        user,
+        onNavigate: (path) => navigate(path),
+        onNotificationReceived: (title, body) => {
+          void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          toast.info(body ? `${title}: ${body}` : title);
+        },
+      }).then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          cleanup = fn;
+        }
+      });
+    };
+
+    setupPush();
+
+    void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive && !disposed) {
         void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-        toast.info(body ? `${title}: ${body}` : title);
-      },
-    }).then((fn) => {
+        setupPush();
+      }
+    }).then((handle) => {
       if (disposed) {
-        fn();
+        void handle.remove();
       } else {
-        cleanup = fn;
+        resumeHandle = handle;
       }
     });
 
     return () => {
       disposed = true;
       cleanup?.();
+      void resumeHandle?.remove();
     };
   }, [user, navigate, queryClient]);
 

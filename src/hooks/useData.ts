@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { fetchApi } from '../services/api';
 export { fetchApi };
-import type { Customer, Vendor, Product, Inquiry, PIC, PicVendor, Neraca, NeracaDetail, NeracaItem, VendorDiscount, NeracaQuotation, Company, PurchaseOrder, POIn, SuratJalan, Invoice, InternalLetter, AppUser, Role, BelanjaPemasukan, BelanjaPengeluaran, DocumentSettingRow, VerifiableDocType } from '../types';
+import type { Customer, Vendor, Product, Inquiry, PIC, PicVendor, Neraca, NeracaDetail, NeracaItem, VendorDiscount, NeracaQuotation, Company, PurchaseOrder, POIn, SuratJalan, Invoice, InternalLetter, AppUser, Role, BelanjaPemasukan, BelanjaPengeluaran, DocumentSettingRow, VerifiableDocType, AuditLog, Paginated } from '../types';
 import { useAuthStore } from '../store/authStore';
 import { parseDocumentSettings, isUserAnyVerifier, isUserVerifierFor } from '../lib/documentSettings';
 
@@ -213,6 +213,38 @@ export function useDeleteInquiry() {
   });
 }
 
+// ─── Paginasi server-side (untuk halaman list) ────────────────────────────────
+// Query key memakai prefix entitas yang sama (mis. ['inquiries']) sehingga
+// invalidasi dari mutation tetap menyegarkan hasil paginasi.
+export interface ServerPageParams {
+  limit: number;
+  offset: number;
+  search?: string;
+}
+
+export function useInquiriesPaged(params: ServerPageParams & { status?: string }) {
+  return useQuery<Paginated<Inquiry>>({
+    queryKey: ['inquiries', 'paged', params],
+    queryFn: () => fetchApi('getInquiries', 'GET', {
+      search: params.search,
+      filter_status: params.status,
+      limit: params.limit,
+      offset: params.offset,
+    }),
+    placeholderData: (prev) => prev,
+    staleTime: 30 * 1000,
+  });
+}
+
+// Hanya inquiry berstatus 'Jalan' dengan field ringan (untuk notifikasi deadline).
+export function useInquiryDeadlines() {
+  return useQuery<Pick<Inquiry, 'id' | 'request_title' | 'offer_deadline'>[]>({
+    queryKey: ['inquiries', 'deadlines'],
+    queryFn: () => fetchApi('getInquiries', 'GET', { filter_status: 'Jalan', fields: 'id,request_title,offer_deadline' }),
+    staleTime: 2 * 60 * 1000,
+  });
+}
+
 // ==================== Neraca ====================
 
 export function useNeracas() {
@@ -372,6 +404,19 @@ export function useNeracaQuotations(neracaId?: string) {
   });
 }
 
+export function useNeracaQuotationsPaged(params: ServerPageParams) {
+  return useQuery<Paginated<NeracaQuotation>>({
+    queryKey: ['neraca_quotations', 'paged', params],
+    queryFn: () => fetchApi('getNeracaQuotations', 'GET', {
+      search: params.search,
+      limit: params.limit,
+      offset: params.offset,
+    }),
+    placeholderData: (prev) => prev,
+    staleTime: 30 * 1000,
+  });
+}
+
 export function useAllNeracaQuotations() {
   return useQuery<NeracaQuotation[]>({
     queryKey: ['neraca_quotations', 'all'],
@@ -423,6 +468,19 @@ export function usePurchaseOrders() {
     },
     select,
     staleTime: 60 * 1000,
+  });
+}
+
+export function usePurchaseOrdersPaged(params: ServerPageParams) {
+  return useQuery<Paginated<PurchaseOrder>>({
+    queryKey: ['purchase_orders', 'paged', params],
+    queryFn: () => fetchApi('getPurchaseOrders', 'GET', {
+      search: params.search,
+      limit: params.limit,
+      offset: params.offset,
+    }),
+    placeholderData: (prev) => prev,
+    staleTime: 30 * 1000,
   });
 }
 
@@ -559,7 +617,50 @@ export function useDeletePoIn() {
   });
 }
 
+export function usePoInsPaged(params: ServerPageParams) {
+  return useQuery<Paginated<POIn>>({
+    queryKey: ['po_ins', 'paged', params],
+    queryFn: () => fetchApi('getPoIns', 'GET', {
+      search: params.search,
+      limit: params.limit,
+      offset: params.offset,
+    }),
+    placeholderData: (prev) => prev,
+    staleTime: 30 * 1000,
+  });
+}
+
+// Hanya field `quotation_id` dari seluruh PO In (untuk menandai quotation terpakai).
+export function usePoInQuotationIds() {
+  return useQuery<{ quotation_id?: string }[]>({
+    queryKey: ['po_ins', 'quotation_ids'],
+    queryFn: () => fetchApi('getPoIns', 'GET', { fields: 'quotation_id' }),
+    staleTime: 60 * 1000,
+  });
+}
+
 // ==================== SURAT JALAN ====================
+
+export const useSuratJalanPaged = (params: ServerPageParams) => {
+  return useQuery<Paginated<SuratJalan>>({
+    queryKey: ['suratJalan', 'paged', params],
+    queryFn: () => fetchApi('getSuratJalan', 'GET', {
+      search: params.search,
+      limit: params.limit,
+      offset: params.offset,
+    }),
+    placeholderData: (prev) => prev,
+    staleTime: 30 * 1000,
+  });
+};
+
+export const useSuratJalanPoInIds = () => {
+  return useQuery<{ po_in_id?: string }[]>({
+    queryKey: ['suratJalan', 'po_in_ids'],
+    queryFn: () => fetchApi('getSuratJalan', 'GET', { fields: 'po_in_id' }),
+    staleTime: 60 * 1000,
+  });
+};
 
 export const useSuratJalan = () => {
   const select = useOwnerSelector<SuratJalan>();
@@ -603,6 +704,28 @@ export const useInvoices = () => {
   });
 };
 
+export const useInvoicesPaged = (params: ServerPageParams & { paymentStatus?: string }) => {
+  return useQuery<Paginated<Invoice>>({
+    queryKey: ['invoices', 'paged', params],
+    queryFn: () => fetchApi('getInvoices', 'GET', {
+      search: params.search,
+      filter_payment_status: params.paymentStatus,
+      limit: params.limit,
+      offset: params.offset,
+    }),
+    placeholderData: (prev) => prev,
+    staleTime: 30 * 1000,
+  });
+};
+
+export const useInvoicePoInIds = () => {
+  return useQuery<{ po_in_id?: string }[]>({
+    queryKey: ['invoices', 'po_in_ids'],
+    queryFn: () => fetchApi('getInvoices', 'GET', { fields: 'po_in_id' }),
+    staleTime: 60 * 1000,
+  });
+};
+
 export const useSaveInvoice = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -632,6 +755,19 @@ export function useInternalLetters() {
     queryFn: () => fetchApi('getInternalLetters'),
     select,
     staleTime: 60 * 1000,
+  });
+}
+
+export function useInternalLettersPaged(params: ServerPageParams) {
+  return useQuery<Paginated<InternalLetter>>({
+    queryKey: ['internal_letters', 'paged', params],
+    queryFn: () => fetchApi('getInternalLetters', 'GET', {
+      search: params.search,
+      limit: params.limit,
+      offset: params.offset,
+    }),
+    placeholderData: (prev) => prev,
+    staleTime: 30 * 1000,
   });
 }
 
@@ -716,6 +852,16 @@ export function useDeleteRole() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] });
     },
+  });
+}
+
+// ==================== Audit Logs ====================
+
+export function useAuditLogs(limit = 50, offset = 0) {
+  return useQuery<Paginated<AuditLog>>({
+    queryKey: ['audit_logs', limit, offset],
+    queryFn: () => fetchApi('getAuditLogs', 'GET', { limit, offset }),
+    placeholderData: (prev) => prev,
   });
 }
 

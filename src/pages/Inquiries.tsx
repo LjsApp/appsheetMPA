@@ -8,9 +8,11 @@ import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import TableToolbar from '@/components/TableToolbar';
 import type { Inquiry } from '@/types';
 import { useForm } from 'react-hook-form';
-import { useInquiries, useSaveInquiry, useDeleteInquiry, useCustomers, usePics, useUploadFile } from '@/hooks/useData';
+import { useInquiriesPaged, useInquiryDeadlines, useSaveInquiry, useDeleteInquiry, useCustomers, usePics, useUploadFile } from '@/hooks/useData';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
+import { generateId } from '@/lib/utils';
 
 const INQUIRY_STATUSES: Inquiry['status'][] = ['Jalan', 'Batal', 'Telat'];
 
@@ -60,7 +62,16 @@ export default function Inquiries() {
   const [isUploading, setIsUploading] = useState(false);
   const [showNotif, setShowNotif] = useState(false);
 
-  const { data: inquiries = [], isLoading, isError } = useInquiries();
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const { data, isLoading, isError } = useInquiriesPaged({
+    search: debouncedSearch || undefined,
+    status: activeTab === 'All' ? undefined : activeTab,
+    limit: rowsPerPage,
+    offset: (currentPage - 1) * rowsPerPage,
+  });
+  const { data: deadlineCandidates = [] } = useInquiryDeadlines();
+  const inquiries = data?.items ?? [];
+  const total = data?.total ?? 0;
   const { data: customers = [] } = useCustomers();
   const { data: pics = [] } = usePics();
   const saveInquiry = useSaveInquiry();
@@ -68,6 +79,8 @@ export default function Inquiries() {
   const uploadFile = useUploadFile();
 
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm<Inquiry>();
+  // watch() react-hook-form tidak dapat dianalisis React Compiler.
+  // oxlint-disable-next-line react/incompatible-library
   const watchCustomerId = watch('customer_id');
   const user = useAuthStore(state => state.user);
 
@@ -81,12 +94,10 @@ export default function Inquiries() {
   const activeCustomers = customers.filter(c => c.status === 'Active' || !c.status);
   const filteredPics = pics.filter(p => p.customer_id === watchCustomerId && (p.status === 'Active' || !p.status));
 
-  // Auto-detect overdue inquiries and build notifications
+  // Notifikasi: inquiry berstatus 'Jalan' yang mendekati jatuh tempo.
   const notifications = useMemo(() => {
-    return inquiries.filter(i =>
-      i.status === 'Jalan' && isDeadlineSoon(i.offer_deadline)
-    );
-  }, [inquiries]);
+    return deadlineCandidates.filter(i => isDeadlineSoon(i.offer_deadline));
+  }, [deadlineCandidates]);
 
   // Auto-set status to 'Telat' hanya saat BUAT BARU (bukan saat edit manual)
   const resolveStatus = useCallback((data: Inquiry, isEditing: boolean): Inquiry['status'] => {
@@ -97,21 +108,7 @@ export default function Inquiries() {
     return data.status || 'Jalan';
   }, []);
 
-  const filtered = useMemo(() => {
-    return inquiries
-      .filter(i => {
-        const effectiveStatus = getEffectiveStatus(i);
-        const matchesSearch =
-          (i.request_number || '').toLowerCase().includes(search.toLowerCase()) ||
-          (i.request_title || '').toLowerCase().includes(search.toLowerCase()) ||
-          (i.customer_name || '').toLowerCase().includes(search.toLowerCase());
-        const matchesTab = activeTab === 'All' || effectiveStatus === activeTab;
-        return matchesSearch && matchesTab;
-      });
-  }, [inquiries, search, activeTab, getEffectiveStatus]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / rowsPerPage));
-  const paginated = filtered.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  const totalPages = Math.max(1, Math.ceil(total / rowsPerPage));
 
   // Normalize any date string to YYYY-MM-DD for <input type="date">
   const toInputDate = (d: string): string => {
@@ -164,7 +161,7 @@ export default function Inquiries() {
 
     const selectedCustomer = customers.find(c => c.id === data.customer_id);
     const selectedPic = pics.find(p => p.id === data.pic_id);
-    const docRef = editingId || `INQ-${Date.now()}`;
+    const docRef = editingId || generateId('INQ');
     const customerName = selectedCustomer?.company_name || data.customer_id;
 
     // Upload new files
@@ -233,14 +230,14 @@ export default function Inquiries() {
     });
   };
 
-  const [confirmModal, setConfirmModal] = useState<{ isOpen: boolean; type: 'delete' | 'moveToNeraca'; id: string | null; title: string; desc: string }>({ isOpen: false, type: 'delete', id: null, title: '', desc: '' });
+  const [confirmModal, setConfirmModal] = useState<{ isOpen: boolean; type: 'delete' | 'moveToNeraca'; id: string | null; row: Inquiry | null; title: string; desc: string }>({ isOpen: false, type: 'delete', id: null, row: null, title: '', desc: '' });
 
   const handleDelete = (id: string) => {
-    setConfirmModal({ isOpen: true, type: 'delete', id, title: 'Hapus Permintaan', desc: 'Yakin ingin menghapus permintaan ini?' });
+    setConfirmModal({ isOpen: true, type: 'delete', id, row: null, title: 'Hapus Permintaan', desc: 'Yakin ingin menghapus permintaan ini?' });
   };
 
   const handleMoveToNeraca = (i: Inquiry) => {
-    setConfirmModal({ isOpen: true, type: 'moveToNeraca', id: i.id, title: 'Pindah ke Neraca', desc: 'Yakin ingin memproses permintaan ini ke tahap Neraca?\nData akan dipindahkan dari halaman ini.' });
+    setConfirmModal({ isOpen: true, type: 'moveToNeraca', id: i.id, row: i, title: 'Pindah ke Neraca', desc: 'Yakin ingin memproses permintaan ini ke tahap Neraca?\nData akan dipindahkan dari halaman ini.' });
   };
 
   const executeConfirm = () => {
@@ -254,7 +251,7 @@ export default function Inquiries() {
         onError: () => toast.error('Gagal menghapus permintaan'),
       });
     } else if (confirmModal.type === 'moveToNeraca') {
-      const i = inquiries.find(x => x.id === confirmModal.id);
+      const i = confirmModal.row;
       if (i) {
         saveInquiry.mutate({
           ...i,
@@ -403,7 +400,7 @@ export default function Inquiries() {
             onSearchChange={v => { setSearch(v); setCurrentPage(1); }}
             rowsPerPage={rowsPerPage}
             onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
-            totalRows={filtered.length}
+            totalRows={total}
             searchPlaceholder="Cari inquiry..."
           />
 
@@ -413,7 +410,7 @@ export default function Inquiries() {
             <div className="text-red-500 text-center p-4">Gagal memuat data dari Google Sheets.</div>
           ) : (
             <>
-              <DataTable columns={columns as any} data={paginated as any} emptyMessage="Tidak ada inquiry ditemukan." />
+              <DataTable columns={columns as any} data={inquiries as any} emptyMessage="Tidak ada inquiry ditemukan." />
               {totalPages > 1 && (
                 <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-gray-100 text-sm bg-white">
                   <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="px-3 py-1 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40">←</button>

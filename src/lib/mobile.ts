@@ -268,6 +268,7 @@ export async function initAndroidPushNotifications(options: {
       visibility: 1,
       sound: 'default',
       vibration: true,
+      lights: true,
     });
   } catch {
     // Channel may already exist or not be supported on older Android
@@ -279,6 +280,10 @@ export async function initAndroidPushNotifications(options: {
       perm = await PushNotifications.requestPermissions();
     }
     if (perm.receive !== 'granted') {
+      options.onNotificationReceived?.(
+        'Izin Notifikasi Nonaktif',
+        'Aktifkan izin notifikasi di Pengaturan Aplikasi Android agar notifikasi SAPP dapat muncul.'
+      );
       return () => {};
     }
 

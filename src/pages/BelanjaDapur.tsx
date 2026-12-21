@@ -115,7 +115,7 @@ export default function BelanjaDapur() {
 
       await saveIn.mutateAsync(payload);
       setModalIn({ isOpen: false, data: null });
-    } catch (e) {
+    } catch {
       alert('Gagal menyimpan pemasukan');
     } finally {
       setIsSaving(false);
@@ -147,7 +147,7 @@ export default function BelanjaDapur() {
 
       await saveOut.mutateAsync(payload);
       setModalOut({ isOpen: false, data: null });
-    } catch (e) {
+    } catch {
       alert('Gagal menyimpan pengeluaran');
     } finally {
       setIsSaving(false);

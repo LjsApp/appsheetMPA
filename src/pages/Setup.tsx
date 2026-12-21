@@ -42,9 +42,9 @@ export default function Setup() {
     
     try {
       // API call to setup system
-      const user = await fetchApi('setupSystem', 'POST', { name, email, password });
-      // Directly login the new super admin
-      login(user);
+      const res = await fetchApi('setupSystem', 'POST', { name, email, password });
+      // Langsung login sebagai super admin
+      login(res.user, res.token);
       navigate('/', { replace: true });
     } catch (err: any) {
       setError(err.message || 'Setup gagal. Silakan coba lagi.');

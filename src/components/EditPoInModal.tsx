@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { Upload, X, FileText } from 'lucide-react';
 import Modal from '@/components/Modal';
 import { Button } from '@/components/ui';
@@ -52,37 +52,51 @@ export default function EditPoInModal({ isOpen, onClose, onSuccess, poIn, usedQu
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Initialize selected Quotation when modal opens
-  useEffect(() => {
-    if (!poIn || !isOpen) return;
-    setSelectedQtId(poIn.quotation_id || '');
-  }, [poIn?.id, isOpen]);
-
   const selectedQt = useMemo(() => quotations.find(q => q.id === selectedQtId), [quotations, selectedQtId]);
-  
 
+  // Sinkronisasi data form saat modal dibuka atau saat quotation terpilih berubah.
+  // Menggunakan pola React "adjusting state during render" agar tidak perlu effect + setState
+  // (menghindari cascading render), sekaligus memastikan perilaku tetap sama.
+  const sessionKey = `${poIn?.id ?? ''}|${isOpen}`;
+  const [prevSessionKey, setPrevSessionKey] = useState(sessionKey);
+  const [prevQtId, setPrevQtId] = useState(selectedQtId);
 
-  // Sync form fields when quotation changes
-  useEffect(() => {
-    if (!poIn || !isOpen) return;
+  if (poIn && isOpen) {
+    const sessionChanged = sessionKey !== prevSessionKey;
+    const qtChanged = selectedQtId !== prevQtId;
 
-    if (selectedQtId === poIn.quotation_id) {
-      // Restore original data
+    if (sessionChanged) {
+      // Sesi edit baru: pilih quotation awal milik PO In lalu muat data aslinya.
+      const targetQtId = poIn.quotation_id || '';
+      setPrevSessionKey(sessionKey);
+      setPrevQtId(targetQtId);
+      setSelectedQtId(targetQtId);
       setPoInNumber(poIn.po_in_number || '');
       setJudul(poIn.judul || '');
       setTanggal(poIn.tanggal ? String(poIn.tanggal).split('T')[0] : '');
       setTanggalBatas(poIn.tanggal_batas ? String(poIn.tanggal_batas).split('T')[0] : '');
       setExistingDocs(parseDocs(poIn.dokumen));
-    } else {
-      // Reset form for a new quotation
-      setPoInNumber('');
-      setJudul(selectedQt?.inquiry_id ? (inquiries?.find((i: any) => i.id === selectedQt.inquiry_id)?.request_title || '') : '');
-      setTanggal(new Date().toISOString().split('T')[0]);
-      setTanggalBatas('');
-      setExistingDocs([]);
+      setNewFiles([]);
+    } else if (qtChanged) {
+      setPrevQtId(selectedQtId);
+      if (selectedQtId === poIn.quotation_id) {
+        // Kembali ke quotation asli: pulihkan data asli.
+        setPoInNumber(poIn.po_in_number || '');
+        setJudul(poIn.judul || '');
+        setTanggal(poIn.tanggal ? String(poIn.tanggal).split('T')[0] : '');
+        setTanggalBatas(poIn.tanggal_batas ? String(poIn.tanggal_batas).split('T')[0] : '');
+        setExistingDocs(parseDocs(poIn.dokumen));
+      } else {
+        // Quotation berbeda: reset form untuk data baru.
+        setPoInNumber('');
+        setJudul(selectedQt?.inquiry_id ? (inquiries?.find((i: any) => i.id === selectedQt.inquiry_id)?.request_title || '') : '');
+        setTanggal(new Date().toISOString().split('T')[0]);
+        setTanggalBatas('');
+        setExistingDocs([]);
+      }
+      setNewFiles([]);
     }
-    setNewFiles([]);
-  }, [selectedQtId, poIn, isOpen, selectedQt, inquiries]);
+  }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
@@ -114,7 +128,7 @@ export default function EditPoInModal({ isOpen, onClose, onSuccess, poIn, usedQu
         const ext = file.name.includes('.') ? file.name.split('.').pop() : '';
         const dateObj = new Date();
         const dateStr = `${String(dateObj.getDate()).padStart(2, '0')}.${String(dateObj.getMonth() + 1).padStart(2, '0')}.${dateObj.getFullYear()}`;
-        const safePoNum = String(poInNumber).replace(/[\/\\?%*:|"<>]/g, '_');
+        const safePoNum = String(poInNumber).replace(/[/\\?%*:|"<>]/g, '_');
         const finalFilename = `${safePoNum}_dok${fileIdx}_${dateStr}${ext ? '.' + ext : ''}`;
 
         const base64 = await new Promise<string>((resolve, reject) => {

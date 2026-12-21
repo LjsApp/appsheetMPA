@@ -4,14 +4,15 @@ import { FileCheck2, Loader2, Trash2, Plus, X, Printer, ShoppingCart, Edit2, Sea
 import { PageHeader, Button } from '@/components/ui';
 import type { NeracaQuotation } from '@/types';
 import {
-  useNeracaQuotations, useDeleteNeracaQuotation,
+  useNeracaQuotations, useNeracaQuotationsPaged, useDeleteNeracaQuotation,
   useInquiries, useSaveInquiry, usePurchaseOrders, usePoIns, useInvoices,
   useNeracas, useSaveNeracaQuotation, useGetNextQuotationNumber, fetchApi,
   useNeracaItems, useNeracaDetail, usePics, useUploadFile, useCustomers
 } from '@/hooks/useData';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
 import { calculateNeracaGrandTotal } from '@/lib/neracaUtils';
-import { formatDate, formatCurrency } from '@/lib/utils';
+import { formatDate, formatCurrency, generateId } from '@/lib/utils';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import { useAuthStore } from '@/store/authStore';
 import TableToolbar from '@/components/TableToolbar';
@@ -88,8 +89,19 @@ function isToday(dateStr: string): boolean {
 
 export default function Quotations() {
   const navigate = useNavigate();
+  const [search, setSearch] = useState('');
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const { data: quotationsData, isLoading } = useNeracaQuotationsPaged({
+    search: debouncedSearch || undefined,
+    limit: rowsPerPage,
+    offset: (currentPage - 1) * rowsPerPage,
+  });
+  const quotations = useMemo(() => quotationsData?.items ?? [], [quotationsData]);
+  const totalGroups = quotationsData?.total ?? 0;
+  const totalQuotations = quotationsData?.total_items ?? totalGroups;
   const { data: inquiries = [] } = useInquiries();
-  const { data: quotations = [], isLoading } = useNeracaQuotations();
   const { data: purchaseOrders = [] } = usePurchaseOrders();
   const { data: allPoIns = [] } = usePoIns();
   const { data: allInvoices = [] } = useInvoices();
@@ -98,7 +110,7 @@ export default function Quotations() {
 
   const deleteQuotation = useDeleteNeracaQuotation();
   const { data: neracas = [] } = useNeracas();
-  const { data: allQuotations } = useNeracaQuotations();
+  const { data: allQuotations = [] } = useNeracaQuotations();
   const { data: customers = [] } = useCustomers();
   const saveQuotation = useSaveNeracaQuotation();
   const getNextQtNumber = useGetNextQuotationNumber();
@@ -171,7 +183,7 @@ export default function Quotations() {
         }
 
         const payload = {
-          id: `QT-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          id: generateId('QT'),
           quotation_number: qtNum,
           neraca_id: neraca.id,
           inquiry_id: inquiry.id,
@@ -309,24 +321,7 @@ export default function Quotations() {
     setEditQtDocs(prev => prev.filter((_, i) => i !== idx));
   };
 
-  // Deduplicate: keep only one (latest) quotation per neraca_id
-  const uniqueQuotations = useMemo(() => {
-    const map = new Map<string, NeracaQuotation>();
-    quotations.forEach(q => {
-      const existing = map.get(q.neraca_id);
-      if (!existing || q.created_date > existing.created_date) {
-        map.set(q.neraca_id, q);
-      }
-    });
-    return Array.from(map.values());
-  }, [quotations]);
-
-
-
   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; id: string | null; title: string; quotation: NeracaQuotation | null }>({ isOpen: false, id: null, title: '', quotation: null });
-  const [search, setSearch] = useState('');
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [currentPage, setCurrentPage] = useState(1);
 
   const handleDelete = (q: NeracaQuotation) => {
     setDeleteModal({ isOpen: true, id: q.id, title: `Hapus Quotation ${q.quotation_number}`, quotation: q });
@@ -336,7 +331,7 @@ export default function Quotations() {
     if (!deleteModal.quotation) return;
     try {
       const q = deleteModal.quotation;
-      const dupes = quotations.filter(x => x.neraca_id === q.neraca_id);
+      const dupes = allQuotations.filter(x => x.neraca_id === q.neraca_id);
       for (const dupe of dupes) {
         await deleteQuotation.mutateAsync(dupe.id);
       }
@@ -347,21 +342,24 @@ export default function Quotations() {
     }
   };
 
-  const filteredQuotations = useMemo(() => {
-    if (!search) return uniqueQuotations;
-    const s = search.toLowerCase();
-    return uniqueQuotations.filter(q => {
-      const inq = inquiries.find(i => i.id === q.inquiry_id);
-      return (
-        (q.quotation_number || '').toLowerCase().includes(s) ||
-        (q.customer_name || '').toLowerCase().includes(s) ||
-        (inq?.request_title || '').toLowerCase().includes(s)
-      );
-    });
-  }, [uniqueQuotations, search]);
+  const totalPages = Math.max(1, Math.ceil(totalGroups / rowsPerPage));
 
-  const totalPages = Math.max(1, Math.ceil(filteredQuotations.length / rowsPerPage));
-  const paginatedQuotations = filteredQuotations.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  // Group baris hasil server (sudah terurut per grup) untuk rowSpan.
+  const quotationGroups = useMemo(() => {
+    const groups: NeracaQuotation[][] = [];
+    const indexByKey = new Map<string, number>();
+    quotations.forEach(q => {
+      const key = q.inquiry_id || q.neraca_id || q.id;
+      let idx = indexByKey.get(key);
+      if (idx === undefined) {
+        idx = groups.length;
+        indexByKey.set(key, idx);
+        groups.push([]);
+      }
+      groups[idx].push(q);
+    });
+    return groups;
+  }, [quotations]);
 
   // Filtered inquiries for the modal
   const modalInquiries = useMemo(() => {
@@ -383,7 +381,7 @@ export default function Quotations() {
     <div className="space-y-5">
       <PageHeader
         title="Customer Quotations"
-        subtitle={`${uniqueQuotations.length} quotation`}
+        subtitle={`${totalQuotations} quotation`}
         action={
           <Button variant="primary" onClick={() => setShowAddModal(true)}>
             <Plus className="w-4 h-4" />
@@ -398,7 +396,7 @@ export default function Quotations() {
           onSearchChange={v => { setSearch(v); setCurrentPage(1); }}
           rowsPerPage={rowsPerPage}
           onRowsPerPageChange={v => { setRowsPerPage(v); setCurrentPage(1); }}
-          totalRows={filteredQuotations.length}
+          totalRows={totalQuotations}
           searchPlaceholder="Cari customer, no. quotation..."
         />
         <div className="overflow-x-auto">
@@ -417,23 +415,14 @@ export default function Quotations() {
             <tbody className="divide-y divide-gray-100">
               {isLoading ? (
                 <tr><td colSpan={7} className="p-8 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></td></tr>
-              ) : paginatedQuotations.length === 0 ? (
+              ) : quotations.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-12 text-center">
                     <FileCheck2 className="w-10 h-10 text-gray-200 mx-auto mb-3" />
                     <p className="text-gray-400 text-sm">Belum ada quotation.</p>
                   </td>
                 </tr>
-              ) : (() => {
-                // Group by inquiry_id
-                const groups = new Map<string, NeracaQuotation[]>();
-                paginatedQuotations.forEach(q => {
-                  const key = q.inquiry_id || q.id;
-                  if (!groups.has(key)) groups.set(key, []);
-                  groups.get(key)!.push(q);
-                });
-
-                return Array.from(groups.values()).map(group => {
+              ) : quotationGroups.map(group => {
                   const inquiry = inquiries.find(i => i.id === group[0].inquiry_id);
                   return group.map((q, idx) => {
                       const activePOs = purchaseOrders.filter(p => p.quotation_id === q.id);
@@ -620,8 +609,7 @@ export default function Quotations() {
                       </tr>
                     );
                   });
-                });
-              })()}
+                })}
             </tbody>
           </table>
         </div>

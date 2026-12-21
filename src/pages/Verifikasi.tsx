@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { usePurchaseOrders, useInvoices, useInternalLetters, useSavePurchaseOrder, useSaveInvoice, useSaveInternalLetter, useSaveNotification, usePoIns, useUsers, useVendors, useUploadFile, useNotifications, useDocumentSettings } from '@/hooks/useData';
 import { useAuthStore } from '@/store/authStore';
@@ -8,7 +8,7 @@ import { VerificationVerifierList } from '@/components/VerificationStatusPanel';
 import { prepareUploadPayload } from '@/lib/mobile';
 import { applyVerifierApproval, applyVerifierRejection, getDocVerificationSummary, isUserVerifierFor } from '@/lib/documentSettings';
 import { Loader2, Check, X, FileText, ShoppingCart, Receipt, Mail, Banknote } from 'lucide-react';
-import { formatDate, formatCurrency } from '@/lib/utils';
+import { formatDate, formatCurrency, generateId } from '@/lib/utils';
 import type { PurchaseOrder, Invoice, InternalLetter } from '@/types';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
 
@@ -37,15 +37,16 @@ export default function Verifikasi() {
   const initialTab = (searchParams.get('tab') as 'po' | 'invoice' | 'il') || 'po';
   const [activeTab, setActiveTab] = useState<'po' | 'invoice' | 'il'>(initialTab);
 
-  useEffect(() => {
+  const allowedTabs = useMemo(() => {
     const allowed: ('po' | 'invoice' | 'il')[] = [];
     if (canVerifyPO) allowed.push('po');
     if (canVerifyInvoice) allowed.push('invoice');
     if (canVerifyIL) allowed.push('il');
-    if (allowed.length > 0 && !allowed.includes(activeTab)) {
-      setActiveTab(allowed[0]);
-    }
-  }, [canVerifyPO, canVerifyInvoice, canVerifyIL, activeTab]);
+    return allowed;
+  }, [canVerifyPO, canVerifyInvoice, canVerifyIL]);
+
+  // Tab efektif: jika tab aktif tidak diizinkan, fallback ke tab pertama yang diizinkan.
+  const effectiveTab = allowedTabs.length > 0 && !allowedTabs.includes(activeTab) ? allowedTabs[0] : activeTab;
 
   const [rejectModal, setRejectModal] = useState<{ isOpen: boolean, type: 'po' | 'invoice', id: string, docNumber: string }>({ isOpen: false, type: 'po', id: '', docNumber: '' });
   const [rejectReason, setRejectReason] = useState('');
@@ -61,11 +62,14 @@ export default function Verifikasi() {
   const [isProcessingIL, setIsProcessingIL] = useState(false);
 
   // Pending items that require THIS user's verification
-  const pendingPOs = canVerifyPO
-    ? purchaseOrders
-        .filter(p => getDocVerificationSummary(p, 'po_out', docSettings, users).canUserVerifyNow(user?.id))
-        .sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime())
-    : [];
+  const pendingPOs = useMemo(
+    () => (canVerifyPO
+      ? purchaseOrders
+          .filter(p => getDocVerificationSummary(p, 'po_out', docSettings, users).canUserVerifyNow(user?.id))
+          .sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime())
+      : []),
+    [canVerifyPO, purchaseOrders, docSettings, users, user?.id]
+  );
   const pendingInvoices = canVerifyInvoice
     ? invoices
         .filter(i => getDocVerificationSummary(i, 'invoice', docSettings, users).canUserVerifyNow(user?.id))
@@ -134,7 +138,7 @@ export default function Verifikasi() {
       }
 
       await saveNotification.mutateAsync({
-        id: Date.now().toString(),
+        id: generateId('NOTIF'),
         from_user_id: user?.id || 'system',
         from_user_name: user?.name || 'System',
         to_user_id: targetUserId,
@@ -180,7 +184,7 @@ export default function Verifikasi() {
           }
           const rej = applyVerifierRejection(po, 'po_out', user, rejectReason, docSettings, users);
           await savePO.mutateAsync({ ...po, ...rej });
-          await saveNotification.mutateAsync({ id: Date.now().toString(), from_user_id: user?.id || 'system', from_user_name: user?.name || 'System', to_user_id: targetUserId, type: 'verification_result', ref_type: 'po', ref_id: id, ref_number: docNum, message: `❌ PO ${docNum} ditolak oleh ${user?.name || 'Verifikator'}. Catatan: ${rejectReason}`, is_read: false, created_date: new Date().toISOString() });
+          await saveNotification.mutateAsync({ id: generateId('NOTIF'), from_user_id: user?.id || 'system', from_user_name: user?.name || 'System', to_user_id: targetUserId, type: 'verification_result', ref_type: 'po', ref_id: id, ref_number: docNum, message: `❌ PO ${docNum} ditolak oleh ${user?.name || 'Verifikator'}. Catatan: ${rejectReason}`, is_read: false, created_date: new Date().toISOString() });
         }
       } else {
         const inv = invoices.find(i => i.id === id);
@@ -191,7 +195,7 @@ export default function Verifikasi() {
           }
           const rej = applyVerifierRejection(inv, 'invoice', user, rejectReason, docSettings, users);
           await saveInvoice.mutateAsync({ ...inv, ...rej });
-          await saveNotification.mutateAsync({ id: Date.now().toString(), from_user_id: user?.id || 'system', from_user_name: user?.name || 'System', to_user_id: targetUserId, type: 'verification_result', ref_type: 'invoice', ref_id: id, ref_number: docNum, message: `❌ Invoice ${docNum} ditolak oleh ${user?.name || 'Verifikator'}. Catatan: ${rejectReason}`, is_read: false, created_date: new Date().toISOString() });
+          await saveNotification.mutateAsync({ id: generateId('NOTIF'), from_user_id: user?.id || 'system', from_user_name: user?.name || 'System', to_user_id: targetUserId, type: 'verification_result', ref_type: 'invoice', ref_id: id, ref_number: docNum, message: `❌ Invoice ${docNum} ditolak oleh ${user?.name || 'Verifikator'}. Catatan: ${rejectReason}`, is_read: false, created_date: new Date().toISOString() });
         }
       }
       
@@ -259,7 +263,7 @@ export default function Verifikasi() {
       }).catch(e => console.warn('PDF generation failed:', e));
       try {
         await saveNotification.mutateAsync({
-          id: Date.now().toString(),
+          id: generateId('NOTIF'),
           from_user_id: user?.id || 'system',
           from_user_name: user?.name || 'System',
           to_user_id: targetUserId,
@@ -305,7 +309,7 @@ export default function Verifikasi() {
       });
       try {
         await saveNotification.mutateAsync({
-          id: Date.now().toString(),
+          id: generateId('NOTIF'),
           from_user_id: user?.id || 'system',
           from_user_name: user?.name || 'System',
           to_user_id: targetUserId,
@@ -341,41 +345,41 @@ export default function Verifikasi() {
           {canVerifyPO && (
             <button
               onClick={() => setActiveTab('po')}
-              className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'po' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+              className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${effectiveTab === 'po' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
             >
               <ShoppingCart className="w-4 h-4" />
               PO Out
               {pendingPOs.length > 0 && <span className="bg-red-100 text-red-600 py-0.5 px-2 rounded-full text-xs ml-1">{pendingPOs.length}</span>}
-              {activeTab === 'po' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
+              {effectiveTab === 'po' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
             </button>
           )}
           {canVerifyInvoice && (
             <button
               onClick={() => setActiveTab('invoice')}
-              className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'invoice' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+              className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${effectiveTab === 'invoice' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
             >
               <Receipt className="w-4 h-4" />
               Invoice
               {pendingInvoices.length > 0 && <span className="bg-red-100 text-red-600 py-0.5 px-2 rounded-full text-xs ml-1">{pendingInvoices.length}</span>}
-              {activeTab === 'invoice' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
+              {effectiveTab === 'invoice' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
             </button>
           )}
           {canVerifyIL && (
             <button
               onClick={() => setActiveTab('il')}
-              className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${activeTab === 'il' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+              className={`flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 font-medium text-sm whitespace-nowrap shrink-0 transition-colors relative ${effectiveTab === 'il' ? 'text-blue-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
             >
               <Mail className="w-4 h-4" />
               Internal Letter
               {pendingILs.length > 0 && <span className="bg-red-100 text-red-600 py-0.5 px-2 rounded-full text-xs ml-1">{pendingILs.length}</span>}
-              {activeTab === 'il' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
+              {effectiveTab === 'il' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />}
             </button>
           )}
         </div>
 
         <div className="p-0 overflow-x-auto">
           {/* ─── PO Out Tab ─── */}
-          {activeTab === 'po' && (
+          {effectiveTab === 'po' && (
             <>
               <div className="md:hidden divide-y divide-gray-100">
                 {groupedPOs.length === 0 ? (
@@ -479,7 +483,7 @@ export default function Verifikasi() {
           )}
 
           {/* ─── Invoice Tab ─── */}
-          {activeTab === 'invoice' && (
+          {effectiveTab === 'invoice' && (
             <>
               <div className="md:hidden divide-y divide-gray-100">
                 {pendingInvoices.length === 0 ? (
@@ -560,7 +564,7 @@ export default function Verifikasi() {
           )}
 
           {/* ─── Internal Letter Tab ─── */}
-          {activeTab === 'il' && (
+          {effectiveTab === 'il' && (
             <>
               <div className="md:hidden divide-y divide-gray-100">
                 {pendingILs.length === 0 ? (

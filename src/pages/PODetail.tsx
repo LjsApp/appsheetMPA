@@ -6,7 +6,7 @@ import DocumentWatermarkFooter from '@/components/DocumentWatermarkFooter';
 import VerificationStatusBanner from '@/components/VerificationStatusPanel';
 import { usePurchaseOrders, useVendors, useVendorDiscounts, useNeracaItems, useCompany, useSavePurchaseOrder, useSaveNotification, useDocumentSettings, useUsers } from '@/hooks/useData';
 import { useAuthStore } from '@/store/authStore';
-import { formatCurrency, formatDate, getDriveImageUrl, formatDeliveryTime } from '@/lib/utils';
+import { formatCurrency, formatDate, getDriveImageUrl, formatDeliveryTime, generateId } from '@/lib/utils';
 import { buildWhatsAppQrUrl, getDocVerificationSummary, resetVerificationOnRequest, resolveSigner } from '@/lib/documentSettings';
 
 function getGreeting() {
@@ -74,7 +74,7 @@ export default function PODetail() {
       if (reqState.notifyUserIds.length > 0) {
         try {
           await saveNotification.mutateAsync({
-            id: Date.now().toString(),
+            id: generateId('NOTIF'),
             from_user_id: user?.id || 'system',
             from_user_name: user?.name || 'System',
             to_user_id: reqState.notifyUserIds.join(','),

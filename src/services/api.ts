@@ -1,7 +1,10 @@
 import { ENV } from '../config/env';
+import { useAuthStore } from '../store/authStore';
 
 export async function fetchApi(action: string, method: string = 'GET', data?: any) {
+  const token = useAuthStore.getState().token;
   let url = `${ENV.API_BASE_URL}?action=${action}`;
+  if (token) url += `&token=${encodeURIComponent(token)}`;
   
   const options: RequestInit = {
     method,
@@ -14,6 +17,12 @@ export async function fetchApi(action: string, method: string = 'GET', data?: an
     };
     if (data) {
       options.body = JSON.stringify(data);
+    }
+  } else if (data && typeof data === 'object' && !Array.isArray(data)) {
+    // GET: kirim sebagai query param (mis. limit/offset untuk paginasi)
+    for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+      if (value === undefined || value === null || value === '') continue;
+      url += `&${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`;
     }
   }
 
@@ -33,7 +42,12 @@ export async function fetchApi(action: string, method: string = 'GET', data?: an
     }
     
     if (result.status === 'error') {
-      throw new Error(result.message || 'Unknown server error');
+      const message = result.message || 'Unknown server error';
+      // Sesi tidak valid/kedaluwarsa -> bersihkan auth agar user login ulang
+      if (message.indexOf('Sesi tidak valid') !== -1) {
+        useAuthStore.getState().logout();
+      }
+      throw new Error(message);
     }
     
     return result.data;

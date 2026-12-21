@@ -29,15 +29,18 @@ export function formatDeliveryTime(val: string | undefined | null): string {
       if (!isNaN(d.getTime())) {
         return new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }).format(d);
       }
-    } catch(e) {}
+    } catch {}
   }
   return val;
 }
 
 export function generateId(prefix: string): string {
-  const year = new Date().getFullYear();
-  const rand = Math.floor(Math.random() * 100000).toString().padStart(6, '0');
-  return `${prefix}-${year}-${rand}`;
+  // Gunakan UUID kriptografis bila tersedia agar tidak ada risiko tabrakan.
+  const unique =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}-${unique}`;
 }
 
 export function getDriveImageUrl(url: string | undefined | null): string {

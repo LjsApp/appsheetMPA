@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { PageHeader } from '@/components/ui';
 import {
   usePurchaseOrders, useInvoices, usePoIns, useNeracaQuotations,
@@ -25,7 +25,7 @@ export default function Dashboard() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
-  const isDateInRange = (dateStr: string | undefined) => {
+  const isDateInRange = useCallback((dateStr: string | undefined) => {
     if (!dateStr) return false;
     const date = new Date(dateStr);
     if (isNaN(date.getTime())) return false;
@@ -61,16 +61,16 @@ export default function Dashboard() {
       return d >= s && d <= (e + 86400000 - 1);
     }
     return true;
-  };
+  }, [dateFilter, startDate, endDate]);
 
-  const poOuts = useMemo(() => poOutsRaw.filter(x => isDateInRange(x.created_date)), [poOutsRaw, dateFilter, startDate, endDate]);
-  const invoices = useMemo(() => invoicesRaw.filter(x => isDateInRange(x.invoice_date || x.created_date)), [invoicesRaw, dateFilter, startDate, endDate]);
-  const poIns = useMemo(() => poInsRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [poInsRaw, dateFilter, startDate, endDate]);
-  const quotations = useMemo(() => quotationsRaw.filter(x => isDateInRange(x.created_date)), [quotationsRaw, dateFilter, startDate, endDate]);
-  const dapurIn = useMemo(() => dapurInRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [dapurInRaw, dateFilter, startDate, endDate]);
-  const dapurOut = useMemo(() => dapurOutRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [dapurOutRaw, dateFilter, startDate, endDate]);
-  const proyekIn = useMemo(() => proyekInRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [proyekInRaw, dateFilter, startDate, endDate]);
-  const proyekOut = useMemo(() => proyekOutRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [proyekOutRaw, dateFilter, startDate, endDate]);
+  const poOuts = useMemo(() => poOutsRaw.filter(x => isDateInRange(x.created_date)), [poOutsRaw, isDateInRange]);
+  const invoices = useMemo(() => invoicesRaw.filter(x => isDateInRange(x.invoice_date || x.created_date)), [invoicesRaw, isDateInRange]);
+  const poIns = useMemo(() => poInsRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [poInsRaw, isDateInRange]);
+  const quotations = useMemo(() => quotationsRaw.filter(x => isDateInRange(x.created_date)), [quotationsRaw, isDateInRange]);
+  const dapurIn = useMemo(() => dapurInRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [dapurInRaw, isDateInRange]);
+  const dapurOut = useMemo(() => dapurOutRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [dapurOutRaw, isDateInRange]);
+  const proyekIn = useMemo(() => proyekInRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [proyekInRaw, isDateInRange]);
+  const proyekOut = useMemo(() => proyekOutRaw.filter(x => isDateInRange(x.tanggal || x.created_date)), [proyekOutRaw, isDateInRange]);
 
   // Modals state
   const [modalContent, setModalContent] = useState<{
@@ -112,8 +112,8 @@ export default function Dashboard() {
     });
   }, [invoices, poIns, quotations]);
 
-  const lunasInvoices = invoiceData.filter(i => i.payment_status === 'Lunas');
-  const belumLunasInvoices = invoiceData.filter(i => i.payment_status !== 'Lunas');
+  const lunasInvoices = useMemo(() => invoiceData.filter(i => i.payment_status === 'Lunas'), [invoiceData]);
+  const belumLunasInvoices = useMemo(() => invoiceData.filter(i => i.payment_status !== 'Lunas'), [invoiceData]);
   const totalLunas = lunasInvoices.reduce((sum, i) => sum + i.nilai, 0);
   const totalPiutang = belumLunasInvoices.reduce((sum, i) => sum + i.nilai, 0);
   const totalPenjualan = totalLunas + totalPiutang;

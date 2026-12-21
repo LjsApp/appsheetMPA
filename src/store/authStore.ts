@@ -16,9 +16,10 @@ export interface User {
 
 interface AuthState {
   user: User | null;
+  token: string | null;
   isAuthenticated: boolean;
   apiBaseUrl?: string;
-  login: (user: User) => void;
+  login: (user: User, token: string) => void;
   logout: () => void;
 }
 
@@ -26,10 +27,11 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
+      token: null,
       isAuthenticated: false,
       apiBaseUrl: ENV.API_BASE_URL,
-      login: (user) => set({ user, isAuthenticated: true, apiBaseUrl: ENV.API_BASE_URL }),
-      logout: () => set({ user: null, isAuthenticated: false, apiBaseUrl: undefined }),
+      login: (user, token) => set({ user, token, isAuthenticated: true, apiBaseUrl: ENV.API_BASE_URL }),
+      logout: () => set({ user: null, token: null, isAuthenticated: false, apiBaseUrl: undefined }),
     }),
     {
       name: 'auth-storage',

@@ -1,3 +1,395 @@
+// ==================== Autentikasi (Token bertanda tangan) ====================
+// Action yang boleh dipanggil tanpa login
+var PUBLIC_ACTIONS_ = ['checkSetup', 'setupSystem', 'login'];
+var AUTH_TOKEN_TTL_SECONDS_ = 60 * 60 * 24 * 7; // berlaku 7 hari
+
+// Konteks user untuk request yang sedang berjalan (di-set oleh handleRequest)
+var CURRENT_AUTH_ = null;
+
+function setCurrentAuth_(auth) { CURRENT_AUTH_ = auth; }
+function getCurrentAuth_() { return CURRENT_AUTH_; }
+
+// Error yang aman ditampilkan ke klien (pesan terkontrol, bukan detail internal).
+// Detail error tak terduga disanitasi di handleRequest.
+function appError_(message) {
+  var err = new Error(message);
+  err.isAppError = true;
+  return err;
+}
+
+function isPublicAction_(action) {
+  return PUBLIC_ACTIONS_.indexOf(action) !== -1;
+}
+
+function getAuthSecret_() {
+  var props = PropertiesService.getScriptProperties();
+  var secret = props.getProperty('AUTH_SECRET');
+  if (!secret) {
+    secret = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('AUTH_SECRET', secret);
+  }
+  return secret;
+}
+
+function authB64UrlBytes_(bytes) {
+  return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');
+}
+
+function authB64UrlString_(str) {
+  return authB64UrlBytes_(Utilities.newBlob(str).getBytes());
+}
+
+// Penanda password: hash pendek dari hash password tersimpan.
+// Bila password berubah, token lama otomatis tidak valid (revokasi).
+function getPasswordMarker_(user) {
+  if (!user || !user.password) return '';
+  var bytes = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    String(user.password),
+    Utilities.Charset.UTF_8
+  );
+  return authB64UrlBytes_(bytes).substring(0, 22);
+}
+
+// Token format: base64url(payload).base64url(HMAC-SHA256(payload))
+// payload: { uid, exp, pwd }  (pwd = penanda password untuk revokasi otomatis)
+function createAuthToken_(userId, pwdMarker) {
+  var secret = getAuthSecret_();
+  var payload = authB64UrlString_(JSON.stringify({
+    uid: userId,
+    exp: Math.floor(Date.now() / 1000) + AUTH_TOKEN_TTL_SECONDS_,
+    pwd: pwdMarker || ''
+  }));
+  var sig = authB64UrlBytes_(Utilities.computeHmacSha256Signature(payload, secret));
+  return payload + '.' + sig;
+}
+
+function verifyAuthToken_(token) {
+  if (!token || typeof token !== 'string') return null;
+  var parts = token.split('.');
+  if (parts.length !== 2) return null;
+  var payload = parts[0];
+  var sig = parts[1];
+  var expectedSig = authB64UrlBytes_(Utilities.computeHmacSha256Signature(payload, getAuthSecret_()));
+  if (expectedSig !== sig) return null;
+
+  var data;
+  try {
+    data = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(payload)).getDataAsString());
+  } catch (e) {
+    return null;
+  }
+  if (!data || !data.uid || !data.exp) return null;
+  if (data.exp < Math.floor(Date.now() / 1000)) return null;
+  return data;
+}
+
+// Resolusi user dari token; lempar error bila sesi tidak valid
+function requireAuth_(token) {
+  var payload = verifyAuthToken_(token);
+  if (!payload) throw appError_('Sesi tidak valid atau sudah berakhir. Silakan login kembali.');
+
+  var users = getRecords('users');
+  var user = users.find(function(u) { return u.id === payload.uid; });
+  if (!user) throw appError_('Sesi tidak valid. Akun tidak ditemukan.');
+  if (String(user.status || 'Active').toLowerCase() === 'inactive') throw appError_('Akun tidak aktif.');
+  // Revokasi: token tidak berlaku bila password user sudah berubah
+  if ((payload.pwd || '') !== getPasswordMarker_(user)) {
+    throw appError_('Sesi tidak valid atau sudah berakhir. Silakan login kembali.');
+  }
+
+  var roles = getRecords('roles');
+  var role = roles.find(function(r) { return r.id === user.role_id; });
+  var isSuper = user.id === 'USR-SUPERADMIN' || (role && (
+    role.id === 'ROLE-SUPERADMIN' ||
+    role.is_super_admin === true ||
+    role.is_super_admin === 'TRUE' ||
+    role.is_super_admin === 'true'
+  ));
+  if (!isSuper && role && String(role.status || 'Active').toLowerCase() === 'inactive') {
+    throw appError_('Role akun sedang tidak aktif.');
+  }
+
+  return { user: user, role: role, is_super_admin: isSuper };
+}
+
+function requirePermission_(permission) {
+  var auth = getCurrentAuth_();
+  if (!auth) throw appError_('Sesi tidak valid. Silakan login kembali.');
+  if (auth.is_super_admin) return;
+  var perms = [];
+  try { perms = JSON.parse(auth.role && auth.role.permissions ? auth.role.permissions : '[]'); } catch (e) {}
+  if (!Array.isArray(perms) || perms.indexOf(permission) === -1) {
+    throw appError_('Anda tidak memiliki izin untuk tindakan ini.');
+  }
+}
+
+function requireSuperAdmin_() {
+  var auth = getCurrentAuth_();
+  if (!auth) throw appError_('Sesi tidak valid. Silakan login kembali.');
+  if (!auth.is_super_admin) throw appError_('Hanya Super Admin yang dapat melakukan tindakan ini.');
+}
+
+// ==================== Otorisasi tingkat baris (row-level) ====================
+// Mengambil daftar verifier per tipe dokumen dari document_settings
+function getVerificationSettings_() {
+  var result = { po_out: [], internal_letter: [], invoice: [] };
+  try {
+    var rows = getRecords('document_settings');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i] && rows[i].setting_key === 'verifikasi_surat' && rows[i].setting_value) {
+        try {
+          var parsed = JSON.parse(rows[i].setting_value);
+          if (parsed && typeof parsed === 'object') {
+            if (Array.isArray(parsed.po_out)) result.po_out = parsed.po_out.map(String);
+            if (Array.isArray(parsed.internal_letter)) result.internal_letter = parsed.internal_letter.map(String);
+            if (Array.isArray(parsed.invoice)) result.invoice = parsed.invoice.map(String);
+          }
+        } catch (e) {}
+      }
+    }
+  } catch (e) {}
+  return result;
+}
+
+// Apakah user yang sedang login termasuk verifier (dokumen tertentu atau 'any')
+function isCurrentUserVerifier_(docType) {
+  var auth = getCurrentAuth_();
+  if (!auth || !auth.user) return false;
+  var uid = auth.user.id;
+  var settings = getVerificationSettings_();
+  if (docType === 'any') {
+    return settings.po_out.indexOf(uid) !== -1 ||
+      settings.internal_letter.indexOf(uid) !== -1 ||
+      settings.invoice.indexOf(uid) !== -1;
+  }
+  var ids = settings[docType] || [];
+  return ids.indexOf(uid) !== -1;
+}
+
+// Meniru useOwnerSelector di klien: super-admin & verifier melihat semua baris,
+// selain itu hanya baris miliknya (created_by kosong, atau sama dengan nama/id user).
+function filterRowsByOwner_(rows, verifierDocType) {
+  var auth = getCurrentAuth_();
+  if (!auth || !auth.user) return [];
+  if (!Array.isArray(rows)) return [];
+  if (auth.is_super_admin) return rows;
+  if (verifierDocType && isCurrentUserVerifier_(verifierDocType)) return rows;
+  var uid = auth.user.id;
+  var uname = auth.user.name;
+  return rows.filter(function(row) {
+    var cb = row && row.created_by;
+    if (!cb) return true;
+    return cb === uname || cb === uid;
+  });
+}
+
+// ==================== Rate limit / lockout login ====================
+var LOGIN_MAX_ATTEMPTS_ = 5;
+var LOGIN_LOCKOUT_SECONDS_ = 15 * 60; // 15 menit
+
+function getLoginFailKey_(email) {
+  return 'login_fail_' + String(email || '').toLowerCase();
+}
+
+function getLoginFailCount_(email) {
+  try {
+    return Number(CacheService.getScriptCache().get(getLoginFailKey_(email)) || 0);
+  } catch (e) {
+    return 0;
+  }
+}
+
+function registerLoginFailure_(email) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var key = getLoginFailKey_(email);
+    var count = Number(cache.get(key) || 0) + 1;
+    cache.put(key, String(count), LOGIN_LOCKOUT_SECONDS_);
+  } catch (e) {}
+}
+
+function resetLoginFailures_(email) {
+  try {
+    CacheService.getScriptCache().remove(getLoginFailKey_(email));
+  } catch (e) {}
+}
+
+// ==================== Paginasi opsional (backward compatible) ====================
+// Tanpa param `limit` -> kembalikan array seperti biasa.
+// Dengan param `limit` -> kembalikan { items, total, limit, offset, has_more }.
+var MAX_PAGE_LIMIT_ = 500;
+
+function paginate_(items, params, body) {
+  var list = Array.isArray(items) ? items : [];
+  var src = params || {};
+  var b = body || {};
+  var rawLimit = src.limit !== undefined ? src.limit : b.limit;
+  var rawOffset = src.offset !== undefined ? src.offset : b.offset;
+  var limit = parseInt(rawLimit, 10);
+  if (isNaN(limit) || limit <= 0) return list; // tanpa paginasi
+  if (limit > MAX_PAGE_LIMIT_) limit = MAX_PAGE_LIMIT_;
+  var offset = parseInt(rawOffset, 10);
+  if (isNaN(offset) || offset < 0) offset = 0;
+  var slice = list.slice(offset, offset + limit);
+  return {
+    items: slice,
+    total: list.length,
+    limit: limit,
+    offset: offset,
+    has_more: offset + slice.length < list.length
+  };
+}
+
+// Menerapkan search/filter/sort/proyeksi field (tanpa paginasi).
+// Param: search, filter_<field>, sort, dir, fields.
+// opts: { searchFields: [...], filters: [...] }.
+function applyQuery_(items, params, body, opts) {
+  var list = Array.isArray(items) ? items : [];
+  var src = params || {};
+  var b = body || {};
+  var cfg = opts || {};
+  function pick(k) { return src[k] !== undefined ? src[k] : b[k]; }
+
+  // Pencarian teks pada beberapa field (case-insensitive, substring).
+  var search = String(pick('search') || '').trim().toLowerCase();
+  var searchFields = cfg.searchFields || [];
+  if (search && searchFields.length) {
+    list = list.filter(function(row) {
+      for (var i = 0; i < searchFields.length; i++) {
+        var val = row[searchFields[i]];
+        if (val !== undefined && val !== null && String(val).toLowerCase().indexOf(search) !== -1) return true;
+      }
+      return false;
+    });
+  }
+
+  // Filter exact-match per field: parameter `filter_<field>`.
+  // Mendukung beberapa nilai dipisah koma (match salah satu), mis. `filter_status=A,B,C`.
+  var filterFields = cfg.filters || [];
+  filterFields.forEach(function(f) {
+    var v = pick('filter_' + f);
+    if (v === undefined || v === null || v === '') return;
+    var targets = String(v).split(',').map(function(s) { return s.trim(); }).filter(function(s) { return s !== ''; });
+    if (!targets.length) return;
+    list = list.filter(function(row) {
+      var rv = row[f];
+      var rvStr = String(rv === undefined || rv === null ? '' : rv);
+      return targets.indexOf(rvStr) !== -1;
+    });
+  });
+
+  // Pengurutan: `sort` (nama field) + `dir` (asc/desc).
+  var sortField = pick('sort');
+  if (sortField) {
+    var dir = String(pick('dir') || 'asc').toLowerCase() === 'desc' ? -1 : 1;
+    list = list.slice().sort(function(a, c) {
+      var av = a[sortField], cv = c[sortField];
+      if (av === undefined || av === null) av = '';
+      if (cv === undefined || cv === null) cv = '';
+      if (av < cv) return -dir;
+      if (av > cv) return dir;
+      return 0;
+    });
+  }
+
+  // Proyeksi field ringan: `fields=a,b,c`.
+  var fieldsParam = pick('fields');
+  if (fieldsParam) {
+    var keep = String(fieldsParam).split(',').map(function(s) { return s.trim(); }).filter(function(s) { return !!s; });
+    if (keep.length) {
+      list = list.map(function(row) {
+        var projected = {};
+        keep.forEach(function(k) { projected[k] = row[k]; });
+        return projected;
+      });
+    }
+  }
+
+  return list;
+}
+
+// Query server-side opsional (backward compatible) + paginasi baris biasa.
+// Tanpa `limit` -> kembalikan array; dengan `limit` -> objek hasil paginasi.
+function queryList_(items, params, body, opts) {
+  return paginate_(applyQuery_(items, params, body, opts), params, body);
+}
+
+// Paginasi pada level GRUP: seluruh baris dalam satu grup selalu berada pada
+// halaman yang sama (agar grouping/rowSpan di klien tetap utuh).
+// `total` = jumlah grup (untuk navigasi halaman), `total_items` = jumlah baris.
+function groupPaginate_(items, params, body, opts) {
+  var list = applyQuery_(items, params, body, opts);
+  var groupKey = opts && opts.groupKey;
+  if (typeof groupKey !== 'function') return paginate_(list, params, body);
+  var src = params || {};
+  var b = body || {};
+  var rawLimit = src.limit !== undefined ? src.limit : b.limit;
+  var limit = parseInt(rawLimit, 10);
+  if (isNaN(limit) || limit <= 0) return list; // tanpa paginasi
+  if (limit > MAX_PAGE_LIMIT_) limit = MAX_PAGE_LIMIT_;
+  var rawOffset = src.offset !== undefined ? src.offset : b.offset;
+  var offset = parseInt(rawOffset, 10);
+  if (isNaN(offset) || offset < 0) offset = 0;
+
+  var order = [];
+  var map = {};
+  list.forEach(function(row) {
+    var k = String(groupKey(row));
+    if (!map[k]) { map[k] = []; order.push(k); }
+    map[k].push(row);
+  });
+
+  var keys = order.slice(offset, offset + limit);
+  var flat = [];
+  keys.forEach(function(k) { flat = flat.concat(map[k]); });
+  return {
+    items: flat,
+    total: order.length,
+    total_items: list.length,
+    limit: limit,
+    offset: offset,
+    has_more: offset + keys.length < order.length
+  };
+}
+
+// ==================== Audit log ====================
+// Batas jumlah baris log; dipangkas otomatis agar sheet tidak tumbuh tanpa henti.
+var AUDIT_LOG_MAX_ROWS_ = 5000;
+var AUDIT_LOG_TRIM_BATCH_ = 500;
+
+function trimAuditLog_() {
+  try {
+    var sheet = getSheet('audit_logs');
+    var lastRow = sheet.getLastRow();
+    if (lastRow > AUDIT_LOG_MAX_ROWS_ + AUDIT_LOG_TRIM_BATCH_) {
+      sheet.deleteRows(2, lastRow - AUDIT_LOG_MAX_ROWS_); // buang baris paling lama
+      clearCache('audit_logs');
+    }
+  } catch (e) {}
+}
+
+// Mencatat aksi penting ke sheet 'audit_logs'. Tidak boleh menggagalkan aksi utama.
+// `userOverride` dipakai untuk kasus login (belum ada konteks auth).
+function logAudit_(action, target, detail, userOverride) {
+  try {
+    var auth = getCurrentAuth_();
+    var u = userOverride || (auth && auth.user ? auth.user : null);
+    addRecord('audit_logs', {
+      id: 'LOG-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      timestamp: new Date().toISOString(),
+      user_id: u ? u.id : '',
+      user_name: u ? (u.name || '') : '',
+      action: action || '',
+      target: target || '',
+      detail: detail ? (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''
+    });
+    trimAuditLog_();
+  } catch (e) {
+    try { Logger.log('logAudit_ error: ' + e); } catch (e2) {}
+  }
+}
+
 function routeRequest(action, method, body, params) {
   switch (action) {
     // Setup & Init
@@ -13,7 +405,7 @@ function routeRequest(action, method, body, params) {
       var users = getRecords('users').filter(function(u) {
         return u && (u.email || u.name);
       });
-      if (users.length > 0) throw new Error('Sistem sudah di-setup. Tidak bisa setup ulang.');
+      if (users.length > 0) throw appError_('Sistem sudah di-setup. Tidak bisa setup ulang.');
       
       // 1. Buat Role Super Admin
       var superAdminRole = {
@@ -31,7 +423,7 @@ function routeRequest(action, method, body, params) {
         id: 'USR-SUPERADMIN',
         name: body.name || 'Administrator',
         email: body.email,
-        password: body.password,
+        password: createPasswordHash_(body.password),
         role_id: superAdminRole.id,
         role_name: superAdminRole.role_name,
         status: 'Active',
@@ -48,10 +440,11 @@ function routeRequest(action, method, body, params) {
         status: superAdminUser.status,
         is_super_admin: true
       };
-      return safeUser;
+      return { user: safeUser, token: createAuthToken_(superAdminUser.id, getPasswordMarker_(superAdminUser)) };
     }
 
     case 'initDatabaseAndDrive': {
+      requireSuperAdmin_();
       // 1. Initialize Sheets
       var sheetsToCreate = [
         'users', 'roles', 'customers', 'pics', 'vendors', 'pic_vendors', 'products', 
@@ -59,7 +452,7 @@ function routeRequest(action, method, body, params) {
         'po_in', 'po_out', 'surat_jalan', 'invoices', 'internal_letters', 'notifications', 
         'push_tokens', 'document_settings',
         'belanja_dapur_in', 'belanja_dapur_out', 'belanja_proyek_in', 'belanja_proyek_out', 
-        'company', 'vendor_discounts'
+        'company', 'vendor_discounts', 'audit_logs'
       ];
       var ss = SpreadsheetApp.getActiveSpreadsheet();
       var createdSheets = [];
@@ -206,12 +599,31 @@ function routeRequest(action, method, body, params) {
 
     // Auth & Users
     case 'login': {
-      var users = getRecords('users');
       var email = body.email;
       var password = body.password;
-      var user = users.find(function(u) { return u.email === email && String(u.password) === String(password); });
-      if (!user) throw new Error('Email atau password salah');
-      if (String(user.status || 'Active').toLowerCase() === 'inactive') throw new Error('Akun tidak aktif');
+      // Rate limit: tolak bila sudah terlalu banyak percobaan gagal (per email)
+      if (getLoginFailCount_(email) >= LOGIN_MAX_ATTEMPTS_) {
+        logAudit_('login_locked', email, {});
+        throw appError_('Terlalu banyak percobaan login gagal. Silakan coba lagi dalam 15 menit.');
+      }
+      var users = getRecords('users');
+      var user = users.find(function(u) { return u.email === email && verifyPassword_(password, u.password); });
+      if (!user) {
+        registerLoginFailure_(email);
+        logAudit_('login_failed', email, {});
+        throw appError_('Email atau password salah');
+      }
+      if (String(user.status || 'Active').toLowerCase() === 'inactive') throw appError_('Akun tidak aktif');
+      // Login berhasil: reset penghitung percobaan gagal
+      resetLoginFailures_(email);
+      // Migrasi otomatis: plaintext -> hash, atau hash lama (lemah) -> hash kuat
+      if (!isPasswordHashStrong_(user.password)) {
+        try {
+          var newHash = createPasswordHash_(password);
+          updateRecord('users', 'id', Object.assign({}, user, { password: newHash }));
+          user.password = newHash; // supaya penanda token memakai hash terbaru
+        } catch (migErr) {}
+      }
       // Get role to determine is_super_admin & role status
       var roles = getRecords('roles');
       var userRole = roles.find(function(r) { return r.id === user.role_id; });
@@ -219,7 +631,7 @@ function routeRequest(action, method, body, params) {
         ? (userRole.id === 'ROLE-SUPERADMIN' || userRole.is_super_admin === true || userRole.is_super_admin === 'TRUE' || userRole.is_super_admin === 'true')
         : (user.id === 'USR-SUPERADMIN');
       if (!isSuperAdmin && userRole && String(userRole.status || 'Active').toLowerCase() === 'inactive') {
-        throw new Error('Role akun sedang tidak aktif');
+        throw appError_('Role akun sedang tidak aktif');
       }
       // Return user without password
       var safeUser = {
@@ -233,18 +645,26 @@ function routeRequest(action, method, body, params) {
         status: isSuperAdmin ? 'Active' : (user.status || 'Active'),
         is_super_admin: isSuperAdmin
       };
-      return safeUser;
+      logAudit_('login_success', user.email, {}, user);
+      return { user: safeUser, token: createAuthToken_(user.id, getPasswordMarker_(user)) };
     }
+    case 'getAuditLogs':
+      requireSuperAdmin_();
+      return paginate_(getRecords('audit_logs'), params, body);
     case 'getUsers':
       ensureSheetColumn_('users', 'position', '');
       ensureSheetColumn_('users', 'phone', '');
       return getRecords('users').map(function(u) {
-        if (!u.status) u.status = 'Active';
-        if (u.position === undefined) u.position = '';
-        u.phone = u.phone !== undefined && u.phone !== null && u.phone !== '' ? String(u.phone) : '';
-        return u;
+        // Jangan kirim password ke klien
+        var safe = Object.assign({}, u);
+        delete safe.password;
+        if (!safe.status) safe.status = 'Active';
+        if (safe.position === undefined) safe.position = '';
+        safe.phone = safe.phone !== undefined && safe.phone !== null && safe.phone !== '' ? String(safe.phone) : '';
+        return safe;
       });
     case 'saveUser': {
+      requirePermission_('/settings/users');
       var allRoles = getRecords('roles');
       var allUsers = getRecords('users');
       var existingUser = body.id ? allUsers.find(function(u) { return u.id === body.id; }) : null;
@@ -255,6 +675,8 @@ function routeRequest(action, method, body, params) {
       );
 
       var userToSave = Object.assign({}, body);
+      // Hash password bila diisi (kosong = tidak mengubah password lama)
+      if (userToSave.password) userToSave.password = createPasswordHash_(userToSave.password);
       if (isExistingSuperAdmin) {
         userToSave.role_id = existingUser.role_id;
         userToSave.role_name = existingRole ? (existingRole.role_name || existingUser.role_name || 'Super Admin') : 'Super Admin';
@@ -263,22 +685,28 @@ function routeRequest(action, method, body, params) {
         var targetRole = allRoles.find(function(r) { return r.id === userToSave.role_id; });
         var targetIsSuper = targetRole && (targetRole.id === 'ROLE-SUPERADMIN' || targetRole.is_super_admin === true || targetRole.is_super_admin === 'TRUE' || targetRole.is_super_admin === 'true');
         if (targetIsSuper) {
-          throw new Error('Role Super Admin tidak dapat dipilih untuk pegawai lain.');
+          throw appError_('Role Super Admin tidak dapat dipilih untuk pegawai lain.');
         }
         if (targetRole && String(targetRole.status || 'Active').toLowerCase() === 'inactive') {
-          throw new Error('Role yang dipilih sedang Inactive dan tidak dapat digunakan.');
+          throw appError_('Role yang dipilih sedang Inactive dan tidak dapat digunakan.');
         }
         if (!userToSave.status) userToSave.status = 'Active';
       }
 
       if (userToSave.id) {
+        logAudit_('save_user', userToSave.email || userToSave.id, { role_id: userToSave.role_id, status: userToSave.status, password_changed: !!body.password });
         try { return updateRecord('users', 'id', userToSave); }
         catch (e) { return addRecord('users', userToSave); }
       }
+      logAudit_('create_user', userToSave.email || userToSave.id, { role_id: userToSave.role_id, status: userToSave.status });
       return addRecord('users', userToSave);
     }
-    case 'deleteUser':
+    case 'deleteUser': {
+      requirePermission_('/settings/users');
+      var delUser = getRecords('users').find(function(u) { return u.id === body.id; });
+      logAudit_('delete_user', delUser ? (delUser.email || delUser.id) : body.id, {});
       return deleteRecord('users', 'id', body.id);
+    }
 
     // Roles
     case 'getRoles': {
@@ -291,6 +719,7 @@ function routeRequest(action, method, body, params) {
       });
     }
     case 'saveRole': {
+      requirePermission_('/settings/roles');
       ensureSheetColumn_('roles', 'status', 'Active');
       var existingRoles = getRecords('roles');
       var existingRoleRow = body.id ? existingRoles.find(function(r) { return r.id === body.id; }) : null;
@@ -320,13 +749,18 @@ function routeRequest(action, method, body, params) {
       }
 
       if (roleToSave.id) {
+        logAudit_('save_role', roleToSave.role_name || roleToSave.id, { status: roleToSave.status });
         try { return updateRecord('roles', 'id', roleToSave); }
         catch (e) { return addRecord('roles', roleToSave); }
       }
+      logAudit_('create_role', roleToSave.role_name || roleToSave.id, { status: roleToSave.status });
       return addRecord('roles', roleToSave);
     }
-    case 'deleteRole':
+    case 'deleteRole': {
+      requirePermission_('/settings/roles');
+      logAudit_('delete_role', body.id, {});
       return deleteRecord('roles', 'id', body.id);
+    }
 
     // Customers
     case 'getCustomers':
@@ -390,7 +824,10 @@ function routeRequest(action, method, body, params) {
 
     // Inquiries
     case 'getInquiries':
-      return getRecords('inquiries');
+      return queryList_(filterRowsByOwner_(getRecords('inquiries')), params, body, {
+        searchFields: ['request_number', 'request_title', 'customer_name'],
+        filters: ['status']
+      });
     case 'saveInquiry':
       if (body.id) {
         try { return updateRecord('inquiries', 'id', body); }
@@ -422,8 +859,28 @@ function routeRequest(action, method, body, params) {
     }
 
     // Invoices
-    case 'getInvoices':
-      return getRecords('invoices');
+    case 'getInvoices': {
+      var invAll = filterRowsByOwner_(getRecords('invoices'), 'invoice');
+      // Filter status bayar (nilai: 'Lunas' | 'Belum Dibayar' | 'Semua'/kosong).
+      var payFilter = params.filter_payment_status !== undefined ? params.filter_payment_status : (body && body.filter_payment_status);
+      if (payFilter === 'Lunas') invAll = invAll.filter(function(r) { return r.payment_status === 'Lunas'; });
+      else if (payFilter === 'Belum Dibayar') invAll = invAll.filter(function(r) { return r.payment_status !== 'Lunas'; });
+      // Denormalisasi data PO In untuk pencarian (customer/no PO/judul).
+      var poInById = {};
+      getRecords('po_in').forEach(function(p) { poInById[p.id] = p; });
+      var invEnriched = invAll.map(function(inv) {
+        var p = poInById[inv.po_in_id] || {};
+        return Object.assign({}, inv, {
+          _customer_name: p.customer_name || '',
+          _no_po: p.po_in_number || '',
+          _judul_po: p.judul || ''
+        });
+      });
+      return queryList_(invEnriched, params, body, {
+        searchFields: ['invoice_number', '_customer_name', '_no_po'],
+        filters: []
+      });
+    }
     case 'saveInvoice':
       if (body.id) {
         try { return updateRecord('invoices', 'id', body); }
@@ -435,7 +892,7 @@ function routeRequest(action, method, body, params) {
 
     // Neracas
     case 'getNeracas':
-      return getRecords('neracas');
+      return paginate_(filterRowsByOwner_(getRecords('neracas')), params, body);
     case 'saveNeraca':
       if (body.id) {
         try { return updateRecord('neracas', 'id', body); }
@@ -444,14 +901,14 @@ function routeRequest(action, method, body, params) {
       return addRecord('neracas', body);
     case 'duplicateNeraca': {
       var sourceId = body.source_neraca_id;
-      if (!sourceId) throw new Error('Missing source_neraca_id');
+      if (!sourceId) throw appError_('Missing source_neraca_id');
       
       var neracas = getRecords('neracas');
       var sourceNeraca = null;
       for (var i = 0; i < neracas.length; i++) {
         if (neracas[i].id === sourceId) { sourceNeraca = neracas[i]; break; }
       }
-      if (!sourceNeraca) throw new Error('Source neraca not found');
+      if (!sourceNeraca) throw appError_('Source neraca not found');
 
       var newNeracaId = 'NER-' + Date.now() + Math.floor(Math.random()*1000);
       var newDate = new Date().toISOString().split('T')[0];
@@ -591,9 +1048,35 @@ function routeRequest(action, method, body, params) {
     // Neraca Quotations
     case 'getNeracaQuotations': {
       try {
-        const all = getRecords('neraca_quotations');
+        const all = filterRowsByOwner_(getRecords('neraca_quotations'), 'any');
         const nid = params.neraca_id || (body && body.neraca_id);
-        return nid ? all.filter(r => r.neraca_id === nid) : all;
+        if (nid) return paginate_(all.filter(r => r.neraca_id === nid), params, body);
+        // Tanpa paginasi: kembalikan list mentah (kompatibel dengan pemakaian lama).
+        var rawLimit = params.limit !== undefined ? params.limit : (body && body.limit);
+        if (rawLimit === undefined) return all;
+        // Mode daftar terpaginasi: dedup per neraca_id (ambil terbaru) + enrich inquiry
+        // + paginasi per GRUP (inquiry) agar rowSpan di klien tetap utuh.
+        var latestByNeraca = {};
+        all.forEach(function(q) {
+          var key = q.neraca_id || q.id;
+          var cur = latestByNeraca[key];
+          if (!cur || String(q.created_date || '') > String(cur.created_date || '')) latestByNeraca[key] = q;
+        });
+        var deduped = Object.keys(latestByNeraca).map(function(k) { return latestByNeraca[k]; });
+        var inqById = {};
+        getRecords('inquiries').forEach(function(i) { inqById[i.id] = i; });
+        var enriched = deduped.map(function(q) {
+          var iq = inqById[q.inquiry_id] || {};
+          return Object.assign({}, q, {
+            _request_title: iq.request_title || '',
+            _request_number: iq.request_number || ''
+          });
+        });
+        return groupPaginate_(enriched, params, body, {
+          searchFields: ['quotation_number', 'customer_name', '_request_title', '_request_number'],
+          filters: [],
+          groupKey: function(q) { return q.inquiry_id || q.neraca_id || q.id; }
+        });
       } catch(e) { return []; }
     }
     case 'saveNeracaQuotation':
@@ -655,8 +1138,34 @@ function routeRequest(action, method, body, params) {
     }
 
     // Purchase Orders
-    case 'getPurchaseOrders':
-      return getRecords('po_out');
+    case 'getPurchaseOrders': {
+      var posRaw = filterRowsByOwner_(getRecords('po_out'), 'po_out').filter(function(po) {
+        return po.status !== 'Deleted';
+      });
+      posRaw = posRaw.map(function(po, idx) {
+        return Object.assign({}, po, {
+          id: po.id || ('fallback-po-' + String(po.po_number || '').replace(/\//g, '-') + '-' + idx)
+        });
+      });
+      // Denormalisasi data PO In (customer/judul/no PO In) untuk kebutuhan pencarian.
+      var poInByQt = {};
+      getRecords('po_in').forEach(function(pi) {
+        if (pi.quotation_id) poInByQt[pi.quotation_id] = pi;
+      });
+      var posEnriched = posRaw.map(function(po) {
+        var pi = poInByQt[po.quotation_id] || {};
+        return Object.assign({}, po, {
+          _customer_name: pi.customer_name || '',
+          _judul_po: pi.judul || '',
+          _po_in_number: pi.po_in_number || ''
+        });
+      });
+      return groupPaginate_(posEnriched, params, body, {
+        searchFields: ['po_number', 'vendor_name', '_customer_name'],
+        filters: [],
+        groupKey: function(po) { return po.quotation_id || po.id; }
+      });
+    }
     case 'savePurchaseOrder':
       if (body.id) {
         try { return updateRecord('po_out', 'id', body); }
@@ -691,7 +1200,10 @@ function routeRequest(action, method, body, params) {
 
     // PO In
     case 'getPoIns':
-      return getRecords('po_in');
+      return queryList_(filterRowsByOwner_(getRecords('po_in'), 'any'), params, body, {
+        searchFields: ['po_in_number', 'judul', 'customer_name'],
+        filters: []
+      });
     case 'savePoIn':
       if (body.id) {
         try { return updateRecord('po_in', 'id', body); }
@@ -716,8 +1228,23 @@ function routeRequest(action, method, body, params) {
       } catch(e) { Logger.log('Cascade delete PO In error: ' + e); }
       return deleteRecord('po_in', 'id', poInId);
     }
-    case 'getSuratJalan':
-      return getRecords('surat_jalan');
+    case 'getSuratJalan': {
+      var sjAll = filterRowsByOwner_(getRecords('surat_jalan'));
+      var sjPoInById = {};
+      getRecords('po_in').forEach(function(p) { sjPoInById[p.id] = p; });
+      var sjEnriched = sjAll.map(function(sj) {
+        var p = sjPoInById[sj.po_in_id] || {};
+        return Object.assign({}, sj, {
+          _customer_name: p.customer_name || '',
+          _judul_po: p.judul || '',
+          _no_po: p.po_in_number || ''
+        });
+      });
+      return queryList_(sjEnriched, params, body, {
+        searchFields: ['sj_number', '_customer_name', '_judul_po', '_no_po'],
+        filters: []
+      });
+    }
     case 'saveSuratJalan':
       if (body.id) {
         try { return updateRecord('surat_jalan', 'id', body); }
@@ -1095,10 +1622,12 @@ function routeRequest(action, method, body, params) {
       }
     }
     case 'saveDocumentSettings': {
+      requirePermission_('/settings/documents');
       var settingPayload = Object.assign({}, body);
-      if (!settingPayload.setting_key) throw new Error('setting_key wajib diisi');
+      if (!settingPayload.setting_key) throw appError_('setting_key wajib diisi');
       if (!settingPayload.id) settingPayload.id = 'SET-' + settingPayload.setting_key;
       settingPayload.updated_date = new Date().toISOString();
+      logAudit_('save_document_settings', settingPayload.setting_key, {});
       try { return updateRecord('document_settings', 'setting_key', settingPayload); }
       catch (e) { return addRecord('document_settings', settingPayload); }
     }
@@ -1183,7 +1712,13 @@ function routeRequest(action, method, body, params) {
 
     // Internal Letters
     case 'getInternalLetters':
-      try { return getRecords('internal_letters'); } catch(e) { return []; }
+      try {
+        return groupPaginate_(filterRowsByOwner_(getRecords('internal_letters'), 'internal_letter'), params, body, {
+          searchFields: ['customer_name', 'internal_letter_number', 'vendor_name'],
+          filters: [],
+          groupKey: function(l) { return l.po_in_id || l.id; }
+        });
+      } catch(e) { return []; }
     case 'saveInternalLetter':
       if (body.id) {
         try { return updateRecord('internal_letters', 'id', body); }
@@ -1216,7 +1751,7 @@ function routeRequest(action, method, body, params) {
 
     // Notifications & Push Tokens (FCM)
     case 'registerPushToken': {
-      if (!body.token) throw new Error('Token FCM wajib diisi');
+      if (!body.token) throw appError_('Token FCM wajib diisi');
       var tokenRecord = {
         id: body.id || ('PTK-' + Date.now()),
         token: String(body.token),
@@ -1306,7 +1841,7 @@ function routeRequest(action, method, body, params) {
       return deleteRecord('belanja_proyek_out', 'id', body.id);
 
     default:
-      throw new Error("Action not found: " + action);
+      throw appError_("Action not found: " + action);
   }
 }
 
