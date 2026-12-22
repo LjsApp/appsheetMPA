@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -17,7 +17,60 @@ const SIZE_MAP = {
   xl: 'max-w-4xl',
 };
 
+const FOCUSABLE_SELECTOR =
+  'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
 export default function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  // Tutup dengan Esc, kunci scroll body, dan pindahkan fokus ke dialog saat dibuka.
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    // Fokus awal ke elemen interaktif pertama, atau ke wadah dialog.
+    const root = dialogRef.current;
+    const firstFocusable = root?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    (firstFocusable ?? root)?.focus();
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen, onClose]);
+
+  // Jebak fokus di dalam dialog selama Tab / Shift+Tab ditekan.
+  const handleTrapFocus = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab') return;
+    const root = dialogRef.current;
+    if (!root) return;
+    const nodes = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+    if (nodes.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -25,12 +78,22 @@ export default function Modal({ isOpen, onClose, title, children, size = 'md' }:
       {/* Backdrop */}
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
       {/* Dialog */}
-      <div className={cn('relative bg-white rounded-2xl shadow-2xl w-full flex flex-col max-h-[92vh] sm:max-h-[90vh]', SIZE_MAP[size])}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={handleTrapFocus}
+        className={cn('relative bg-white rounded-2xl shadow-2xl w-full flex flex-col max-h-[92vh] sm:max-h-[90vh] focus:outline-none', SIZE_MAP[size])}
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
-          <h2 className="text-base sm:text-lg font-semibold text-gray-900 truncate">{title}</h2>
+          <h2 id={titleId} className="text-base sm:text-lg font-semibold text-gray-900 truncate">{title}</h2>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Tutup"
             className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors text-gray-500 hover:text-gray-700 shrink-0"
           >
             <X className="w-5 h-5" />

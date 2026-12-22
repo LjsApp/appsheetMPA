@@ -2,16 +2,19 @@ import { useState } from 'react';
 import { Trash2, Loader2, Plus, Download, Edit } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
+import OfflineState from '@/components/OfflineState';
 import AddPoInModal from '@/components/AddPoInModal';
 import EditPoInModal from '@/components/EditPoInModal';
 import TableToolbar from '@/components/TableToolbar';
 import { usePoInsPaged, usePoInQuotationIds, useDeletePoIn, useSuratJalan } from '@/hooks/useData';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { formatDate } from '@/lib/utils';
 import type { POIn } from '@/types';
 import { useAuthStore } from '@/store/authStore';
 
 export default function POInList() {
+  const online = useOnlineStatus();
   const user = useAuthStore(state => state.user);
   const [search, setSearch] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -73,7 +76,7 @@ export default function POInList() {
         title="PO In"
         subtitle="Daftar Purchase Order dari Customer"
         action={
-          <Button onClick={() => setShowAddModal(true)} className="gap-2">
+          <Button requiresConnection onClick={() => setShowAddModal(true)} className="gap-2">
             <Plus className="w-4 h-4" />
             Tambah PO In
           </Button>
@@ -94,7 +97,11 @@ export default function POInList() {
         />
 
         {isLoading ? (
-          <div className="py-20 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-gray-400" /></div>
+          online ? (
+            <div className="py-20 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-gray-400" /></div>
+          ) : (
+            <OfflineState onRetry={refetch} />
+          )
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-100 text-sm">

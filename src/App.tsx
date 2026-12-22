@@ -1,8 +1,9 @@
 import { Suspense, lazy } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, useLocation } from 'react-router-dom';
 import MainLayout from './layouts/MainLayout';
 import ProtectedRoute from './components/ProtectedRoute';
 import MobileLifecycle from './components/MobileLifecycle';
+import ErrorBoundary from './components/ErrorBoundary';
 
 const Login = lazy(() => import('./pages/Login'));
 const Setup = lazy(() => import('./pages/Setup'));
@@ -49,11 +50,15 @@ const PageFallback = () => (
 );
 
 function App() {
+  const location = useLocation();
   return (
     <>
       <MobileLifecycle />
-      <Suspense fallback={<PageFallback />}>
-        <Routes>
+      {/* Reset boundary saat berpindah halaman agar error di satu halaman
+          tidak mengunci seluruh aplikasi. */}
+      <ErrorBoundary key={location.pathname}>
+        <Suspense fallback={<PageFallback />}>
+          <Routes>
         <Route path="/setup" element={<Setup />} />
         <Route path="/login" element={<Login />} />
         <Route element={<ProtectedRoute />}>
@@ -91,6 +96,7 @@ function App() {
         </Route>
       </Routes>
       </Suspense>
+      </ErrorBoundary>
     </>
   );
 }

@@ -11,6 +11,8 @@ import { useAuthStore } from "@/store/authStore";
 import { formatCurrency, formatDate, getDriveImageUrl, generateId } from "@/lib/utils";
 import AddInternalLetterModal from "@/components/AddInternalLetterModal";
 import TableToolbar from "@/components/TableToolbar";
+import OfflineState from "@/components/OfflineState";
+import { useOnlineStatus } from "@/hooks/useOnlineStatus";
 import type { InternalLetter } from "@/types";
 import { toast } from '@/store/toastStore';
 
@@ -31,6 +33,7 @@ function TypeBadge({ type }: { type?: string }) {
 }
 
 export default function InternalLetters() {
+  const online = useOnlineStatus();
   const navigate = useNavigate();
   const user = useAuthStore(state => state.user);
   const [search, setSearch] = useState("");
@@ -209,7 +212,7 @@ export default function InternalLetters() {
         title="Internal Letter"
         subtitle={`${totalRows} Surat Pengajuan RAB`}
         action={
-          <Button onClick={() => setShowAddModal(true)} className="gap-2">
+          <Button requiresConnection onClick={() => setShowAddModal(true)} className="gap-2">
             <Plus className="w-4 h-4" />
             Tambah Internal Letter
           </Button>
@@ -227,9 +230,13 @@ export default function InternalLetters() {
         />
 
         {isLoading ? (
-          <div className="flex h-32 items-center justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-          </div>
+          online ? (
+            <div className="flex h-32 items-center justify-center">
+              <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+            </div>
+          ) : (
+            <OfflineState onRetry={refetch} />
+          )
         ) : letters.length === 0 ? (
           <div className="flex h-32 items-center justify-center text-gray-500">
             Belum ada data Internal Letter
@@ -288,26 +295,6 @@ export default function InternalLetters() {
                         </td>
 
                         <td className="px-6 py-4">
-                          {letter.verification_status === 'Terverifikasi' ? (
-                            <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                              Terverifikasi
-                            </span>
-                          ) : letter.verification_status === 'Ditolak' ? (
-                            <div className="flex flex-col gap-1">
-                              <span className="inline-flex w-max items-center px-2 py-1 rounded-md text-[11px] font-medium bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20" title={letter.verification_note}>
-                                Ditolak
-                              </span>
-                              <span className="text-[10px] text-gray-500 italic max-w-[120px] truncate" title={letter.verification_note}>Note: {letter.verification_note}</span>
-                            </div>
-                          ) : letter.verification_status === 'Menunggu Verifikasi' ? (
-                            <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20">
-                              Menunggu Verifikasi
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium bg-gray-50 text-gray-700 ring-1 ring-inset ring-gray-600/20">
-                              Perlu Verifikasi
-                            </span>
-                          )}
                           <VerificationVerifierList doc={letter} docType="internal_letter" compact />
                         </td>
 
@@ -543,7 +530,7 @@ export default function InternalLetters() {
 
             <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setEditModal({ isOpen: false, letter: null })}>Batal</Button>
-              <Button onClick={handleSaveEdit} loading={isSaving}>Simpan</Button>
+              <Button requiresConnection onClick={handleSaveEdit} loading={isSaving}>Simpan</Button>
             </div>
           </div>
         </div>

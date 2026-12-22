@@ -1,18 +1,39 @@
-import { useState, useMemo } from 'react';
-import { Plus, Edit2, Trash2, Loader2, Building2, Users, Percent, Save } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { Plus, Edit2, Trash2, Loader2, Building2, Users, Percent, Save, Download } from 'lucide-react';
 import { PageHeader, Button, Input, FormField } from '@/components/ui';
 import DataTable from '@/components/DataTable';
 import Modal from '@/components/Modal';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import TableToolbar from '@/components/TableToolbar';
 import SearchableSelect from '@/components/SearchableSelect';
+import DraftIndicator from '@/components/DraftIndicator';
+import OfflineState from '@/components/OfflineState';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { Customer, PIC } from '@/types';
 import { useForm } from 'react-hook-form';
 import { useCustomers, useSaveCustomer, useDeleteCustomer, usePics, useSavePic, useDeletePic, useUploadFile } from '@/hooks/useData';
 import { toast } from '@/store/toastStore';
 import { generateId } from '@/lib/utils';
+import { buildCsv, downloadCsv } from '@/lib/csv';
+
+interface CustomerDraft {
+  code: string;
+  company_name: string;
+  email: string;
+  office_address: string;
+  warehouse_address: string;
+}
+
+interface PicDraft {
+  name: string;
+  customer_id: string;
+  position: string;
+  phone: string;
+}
 
 export default function Customers() {
+  const online = useOnlineStatus();
   const [activeTab, setActiveTab] = useState<'customers' | 'pics' | 'margin'>('customers');
   const [search, setSearch] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -21,6 +42,28 @@ export default function Customers() {
   // Margin settings (Pengaturan Margin) state
   const [marginEdits, setMarginEdits] = useState<Record<string, string>>({});
   const [isSavingMargins, setIsSavingMargins] = useState(false);
+
+  // Draft lokal tab Pengaturan Margin (anti-putus koneksi).
+  const { load: loadMarginDraft, save: saveMarginDraft, clear: clearMarginDraft, savedAt: marginSavedAt, restored: marginRestored } =
+    useFormDraft<Record<string, string>>('customer-margin-edits', { enabled: activeTab === 'margin' });
+
+  // Pulihkan draft saat berpindah ke tab Margin, tanpa setState di dalam effect
+  const [prevActiveTab, setPrevActiveTab] = useState(activeTab);
+  if (prevActiveTab !== activeTab) {
+    setPrevActiveTab(activeTab);
+    if (activeTab === 'margin') {
+      const d = loadMarginDraft();
+      if (d) setMarginEdits(d);
+    }
+  }
+
+  // Simpan draft otomatis saat nilai margin diubah (belum disimpan).
+  useEffect(() => {
+    if (activeTab !== 'margin') return;
+    if (Object.keys(marginEdits).length === 0) return;
+    saveMarginDraft(marginEdits);
+  }, [activeTab, marginEdits, saveMarginDraft]);
+
   
   // Customer state
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
@@ -33,12 +76,12 @@ export default function Customers() {
   const [editingPicId, setEditingPicId] = useState<string | null>(null);
   const [isEditingPic, setIsEditingPic] = useState(false);
 
-  const { data: customers = [], isLoading: isLoadingCustomers, isError: isErrorCustomers } = useCustomers();
+  const { data: customers = [], isLoading: isLoadingCustomers, isError: isErrorCustomers, refetch: refetchCustomers } = useCustomers();
   const saveCustomer = useSaveCustomer();
   const deleteCustomer = useDeleteCustomer();
   const uploadFile = useUploadFile();
 
-  const { data: pics = [], isLoading: isLoadingPics, isError: isErrorPics } = usePics();
+  const { data: pics = [], isLoading: isLoadingPics, isError: isErrorPics, refetch: refetchPics } = usePics();
   const savePic = useSavePic();
   const deletePic = useDeletePic();
 
@@ -47,6 +90,43 @@ export default function Customers() {
   // watch() react-hook-form tidak dapat dianalisis React Compiler.
   // oxlint-disable-next-line react/incompatible-library
   const picCustomerId = picForm.watch('customer_id');
+
+  // Draft lokal untuk form tambah (anti-putus koneksi) — hanya mode buat baru.
+  const { load: loadCustomerDraft, save: saveCustomerDraft, clear: clearCustomerDraft, savedAt: customerSavedAt, restored: customerRestored } =
+    useFormDraft<CustomerDraft>('customer-new', { enabled: isCustomerModalOpen && !isEditingCustomer });
+  const { load: loadPicDraft, save: savePicDraft, clear: clearPicDraft, savedAt: picSavedAt, restored: picRestored } =
+    useFormDraft<PicDraft>('pic-new', { enabled: isPicModalOpen && !isEditingPic });
+
+  // Simpan draft otomatis setiap isian form berubah (mode tambah).
+  useEffect(() => {
+    if (!isCustomerModalOpen || isEditingCustomer) return;
+    // oxlint-disable-next-line react/incompatible-library
+    const sub = customerForm.watch((values) => {
+      saveCustomerDraft({
+        code: values.code ?? '',
+        company_name: values.company_name ?? '',
+        email: values.email ?? '',
+        office_address: values.office_address ?? '',
+        warehouse_address: values.warehouse_address ?? '',
+      });
+    });
+    return () => sub.unsubscribe();
+  }, [isCustomerModalOpen, isEditingCustomer, customerForm, saveCustomerDraft]);
+
+  useEffect(() => {
+    if (!isPicModalOpen || isEditingPic) return;
+    // oxlint-disable-next-line react/incompatible-library
+    const sub = picForm.watch((values) => {
+      savePicDraft({
+        name: values.name ?? '',
+        customer_id: values.customer_id ?? '',
+        position: values.position ?? '',
+        phone: values.phone ?? '',
+      });
+    });
+    return () => sub.unsubscribe();
+  }, [isPicModalOpen, isEditingPic, picForm, savePicDraft]);
+
 
   const filteredCustomers = useMemo(() => {
     return customers.filter(c =>
@@ -68,7 +148,7 @@ export default function Customers() {
 
   // --- Customer Actions ---
   const openCreateCustomer = () => {
-    customerForm.reset({ npwp: '' });
+    customerForm.reset({ npwp: '', ...(loadCustomerDraft() ?? {}) });
     setSelectedNpwpFile(null);
     setEditingCustomerId(null);
     setIsEditingCustomer(false);
@@ -135,6 +215,7 @@ export default function Customers() {
     saveCustomer.mutate(payload, {
       onSuccess: () => {
         setIsCustomerModalOpen(false);
+        if (!editingCustomerId) clearCustomerDraft();
         toast.success(isEditingCustomer ? 'Customer berhasil diperbarui' : 'Customer berhasil ditambahkan');
       },
       onError: () => toast.error('Gagal menyimpan customer'),
@@ -177,7 +258,7 @@ export default function Customers() {
 
   // --- PIC Actions ---
   const openCreatePic = () => {
-    picForm.reset({});
+    picForm.reset(loadPicDraft() ?? {});
     setEditingPicId(null);
     setIsEditingPic(false);
     setIsPicModalOpen(true);
@@ -207,6 +288,7 @@ export default function Customers() {
     savePic.mutate(payload, {
       onSuccess: () => {
         setIsPicModalOpen(false);
+        if (!editingPicId) clearPicDraft();
         toast.success(isEditingPic ? 'PIC berhasil diperbarui' : 'PIC berhasil ditambahkan');
       },
       onError: () => toast.error('Gagal menyimpan PIC'),
@@ -235,6 +317,30 @@ export default function Customers() {
     savePic.mutate({ ...pic, status: newStatus } as PIC);
   };
 
+  const handleExportCsv = () => {
+    const today = new Date().toISOString().split('T')[0];
+    const statusLabel = (s?: string) => ((s || 'Active') === 'Active' ? 'Aktif' : 'Tidak Aktif');
+
+    if (activeTab === 'customers') {
+      const headers = ['Kode', 'Perusahaan', 'Email', 'NPWP', 'Alamat Kantor', 'Alamat Gudang', 'Status'];
+      const rows = filteredCustomers.map(c => [
+        c.code, c.company_name, c.email, c.npwp, c.office_address, c.warehouse_address, statusLabel(c.status),
+      ]);
+      downloadCsv(`customers-${today}.csv`, buildCsv(headers, rows));
+    } else {
+      const headers = ['Nama PIC', 'Perusahaan', 'Jabatan', 'No HP', 'Status'];
+      const rows = filteredPics.map(p => {
+        const company = p.customer_name
+          || customers.find(c => c.id === p.customer_id)?.company_name
+          || p.customer_id
+          || '';
+        return [p.name, company, p.position, p.phone, statusLabel(p.status)];
+      });
+      downloadCsv(`pics-${today}.csv`, buildCsv(headers, rows));
+    }
+    toast.success('Data berhasil diekspor ke CSV.');
+  };
+
   // --- Margin settings actions ---
   const marginChangedCustomers = useMemo(() => customers.filter(c => {
     if (marginEdits[c.id] === undefined) return false;
@@ -261,6 +367,7 @@ export default function Customers() {
         });
       }
       setMarginEdits({});
+      clearMarginDraft();
       toast.success('Margin customer berhasil disimpan.');
     } catch {
       toast.error('Gagal menyimpan margin customer.');
@@ -368,9 +475,14 @@ export default function Customers() {
         subtitle={`${customers.length} customer, ${pics.length} PIC terdaftar`}
         action={
           activeTab === 'margin' ? undefined : (
-            <Button onClick={activeTab === 'customers' ? openCreateCustomer : openCreatePic}>
-              <Plus className="w-4 h-4" /> Tambah {activeTab === 'customers' ? 'Customer' : 'PIC'}
-            </Button>
+            <>
+              <Button variant="secondary" onClick={handleExportCsv}>
+                <Download className="w-4 h-4" /> Ekspor CSV
+              </Button>
+              <Button requiresConnection onClick={activeTab === 'customers' ? openCreateCustomer : openCreatePic}>
+                <Plus className="w-4 h-4" /> Tambah {activeTab === 'customers' ? 'Customer' : 'PIC'}
+              </Button>
+            </>
           )
         }
       />
@@ -419,7 +531,11 @@ export default function Customers() {
           {/* Data Table */}
           {activeTab === 'customers' ? (
             isLoadingCustomers ? (
-              <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+              online ? (
+                <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+              ) : (
+                <OfflineState onRetry={refetchCustomers} />
+              )
             ) : isErrorCustomers ? (
               <div className="text-red-500 text-center p-4">Gagal memuat data customer.</div>
             ) : (
@@ -429,7 +545,11 @@ export default function Customers() {
             )
           ) : activeTab === 'pics' ? (
             isLoadingPics ? (
-              <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+              online ? (
+                <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+              ) : (
+                <OfflineState onRetry={refetchPics} />
+              )
             ) : isErrorPics ? (
               <div className="text-red-500 text-center p-4">Gagal memuat data PIC.</div>
             ) : (
@@ -441,10 +561,15 @@ export default function Customers() {
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-gray-100">
                 <p className="text-sm text-gray-500">Atur margin (%) tiap customer. Nilai ini dipakai pada resume Detail Neraca.</p>
-                <Button size="sm" onClick={handleSaveMargins} loading={isSavingMargins} disabled={!hasMarginChanges}>
+                <Button size="sm" requiresConnection onClick={handleSaveMargins} loading={isSavingMargins} disabled={!hasMarginChanges}>
                   <Save className="w-3.5 h-3.5" /> Simpan Margin
                 </Button>
               </div>
+              {(marginRestored || marginSavedAt !== null) && (
+                <div className="px-4 sm:px-5 pt-3">
+                  <DraftIndicator savedAt={marginSavedAt} restored={marginRestored} onClear={clearMarginDraft} />
+                </div>
+              )}
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-100 text-sm">
                   <thead className="bg-gray-50">
@@ -507,6 +632,7 @@ export default function Customers() {
       {/* Customer Modal Form */}
       <Modal isOpen={isCustomerModalOpen} onClose={() => setIsCustomerModalOpen(false)} title={isEditingCustomer ? 'Edit Customer' : 'Tambah Customer'} size="lg">
         <form onSubmit={customerForm.handleSubmit(onCustomerSubmit)} className="space-y-4">
+          {!isEditingCustomer && <DraftIndicator savedAt={customerSavedAt} restored={customerRestored} onClear={clearCustomerDraft} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Kode Customer" required error={customerForm.formState.errors.code?.message}>
               <Input {...customerForm.register('code', { required: 'Wajib diisi' })} placeholder="CUS-..." error={!!customerForm.formState.errors.code} />
@@ -557,7 +683,7 @@ export default function Customers() {
           </FormField>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setIsCustomerModalOpen(false)} disabled={saveCustomer.isPending || uploadFile.isPending}>Batal</Button>
-            <Button type="submit" loading={saveCustomer.isPending || uploadFile.isPending}>
+            <Button type="submit" requiresConnection loading={saveCustomer.isPending || uploadFile.isPending}>
               {isEditingCustomer ? 'Simpan Perubahan' : 'Tambah Customer'}
             </Button>
           </div>
@@ -567,6 +693,7 @@ export default function Customers() {
       {/* PIC Modal Form */}
       <Modal isOpen={isPicModalOpen} onClose={() => setIsPicModalOpen(false)} title={isEditingPic ? 'Edit PIC' : 'Tambah PIC'} size="lg">
         <form onSubmit={picForm.handleSubmit(onPicSubmit)} className="space-y-4">
+          {!isEditingPic && <DraftIndicator savedAt={picSavedAt} restored={picRestored} onClear={clearPicDraft} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Nama PIC" required error={picForm.formState.errors.name?.message}>
               <Input {...picForm.register('name', { required: 'Wajib diisi' })} placeholder="Nama lengkap PIC" error={!!picForm.formState.errors.name} />
@@ -591,7 +718,7 @@ export default function Customers() {
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setIsPicModalOpen(false)} disabled={savePic.isPending}>Batal</Button>
-            <Button type="submit" loading={savePic.isPending}>
+            <Button type="submit" requiresConnection loading={savePic.isPending}>
               {isEditingPic ? 'Simpan Perubahan' : 'Tambah PIC'}
             </Button>
           </div>

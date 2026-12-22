@@ -3,10 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { Plus, Trash2, Loader2, ChevronDown, ChevronRight, ExternalLink, Edit2 } from 'lucide-react';
 import { PageHeader, Button, FormField, Input } from '@/components/ui';
 import Modal from '@/components/Modal';
+import OfflineState from '@/components/OfflineState';
 import { useForm } from 'react-hook-form';
 import { FileCheck2, Copy } from 'lucide-react';
 import { useInquiriesPaged, useNeracas, useSaveNeraca, useDeleteNeraca, useDeleteInquiry, useNeracaQuotations, useDuplicateNeraca, usePurchaseOrders, usePoIns, useInvoices, useAllNeracaItems, useAllNeracaDetails } from '@/hooks/useData';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import TableToolbar from '@/components/TableToolbar';
 import type { Neraca } from '@/types';
 import { formatDate, formatCurrency, generateId } from '@/lib/utils';
@@ -21,6 +23,7 @@ function makeNeracaId(): string {
 }
 
 export default function Neracas() {
+  const online = useOnlineStatus();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -34,7 +37,7 @@ export default function Neracas() {
   // Status inquiry yang masuk tahap Neraca.
   const NERACA_STAGES = 'Neraca,Quotation,PO,Invoice,Selesai';
   const debouncedSearch = useDebouncedValue(search, 300);
-  const { data: inquiriesData, isLoading: isLoadingInq } = useInquiriesPaged({
+  const { data: inquiriesData, isLoading: isLoadingInq, refetch: refetchInq } = useInquiriesPaged({
     search: debouncedSearch || undefined,
     status: NERACA_STAGES,
     limit: rowsPerPage,
@@ -42,7 +45,7 @@ export default function Neracas() {
   });
   const allInquiries = inquiriesData?.items ?? [];
   const totalInquiries = inquiriesData?.total ?? 0;
-  const { data: neracas = [], isLoading: isLoadingNeracas } = useNeracas();
+  const { data: neracas = [], isLoading: isLoadingNeracas, refetch: refetchNeracas } = useNeracas();
   const saveNeraca = useSaveNeraca();
   const deleteNeraca = useDeleteNeraca();
   const deleteInquiry = useDeleteInquiry();
@@ -53,6 +56,7 @@ export default function Neracas() {
   const duplicateNeraca = useDuplicateNeraca();
   const { data: allNeracaItems = [] } = useAllNeracaItems();
   const { data: allNeracaDetails = [] } = useAllNeracaDetails();
+  const refetchAll = () => { void refetchInq(); void refetchNeracas(); };
 
   
   // For DeleteConfirmModal
@@ -174,7 +178,11 @@ export default function Neracas() {
             </thead>
             <tbody className="divide-y divide-gray-50">
               {isLoadingInq ? (
-                <tr><td colSpan={7} className="p-8 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></td></tr>
+                online ? (
+                  <tr><td colSpan={7} className="p-8 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></td></tr>
+                ) : (
+                  <tr><td colSpan={7}><OfflineState onRetry={refetchAll} /></td></tr>
+                )
               ) : allInquiries.length === 0 ? (
                 <tr><td colSpan={7} className="p-8 text-center text-gray-400">Belum ada inquiry di tahap Neraca.</td></tr>
               ) : (
@@ -353,7 +361,7 @@ export default function Neracas() {
           </FormField>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)} disabled={saveNeraca.isPending}>Batal</Button>
-            <Button type="submit" loading={saveNeraca.isPending}>
+            <Button type="submit" requiresConnection loading={saveNeraca.isPending}>
               {editingId ? 'Simpan Perubahan' : 'Simpan Neraca'}
             </Button>
           </div>
@@ -377,7 +385,7 @@ export default function Neracas() {
           </FormField>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setDuplicateModal({ isOpen: false, inquiryId: null })} disabled={duplicateNeraca.isPending}>Batal</Button>
-            <Button type="submit" loading={duplicateNeraca.isPending}>
+            <Button type="submit" requiresConnection loading={duplicateNeraca.isPending}>
               Proses Duplikat
             </Button>
           </div>

@@ -5,12 +5,15 @@ import { Loader2, Plus, Pencil, UserCircle, X, ShieldOff } from 'lucide-react';
 import type { AppUser, Role } from '@/types';
 import {
   formatIndonesianPhone,
+  isValidEmail,
   isValidIndonesianPhone,
   normalizeIndonesianPhoneDigits,
   toIndonesianPhoneStorage,
   generateId,
 } from '@/lib/utils';
 import { toast } from '@/store/toastStore';
+import OfflineState from '@/components/OfflineState';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 const isTruthyFlag = (val: unknown) => val === true || val === 'TRUE' || val === 'true';
 
@@ -18,10 +21,12 @@ const isRoleSuperAdmin = (role?: Role) =>
   Boolean(role && (role.id === 'ROLE-SUPERADMIN' || isTruthyFlag(role.is_super_admin)));
 
 export default function Users() {
-  const { data: users = [], isLoading } = useUsers();
+  const { data: users = [], isLoading, refetch } = useUsers();
   const { data: roles = [] } = useRoles();
   const saveUser = useSaveUser();
   const revokeSessions = useRevokeUserSessions();
+
+  const online = useOnlineStatus();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<Partial<AppUser> | null>(null);
@@ -67,6 +72,11 @@ export default function Users() {
       toast.error('Nama, email, dan role wajib diisi');
       return;
     }
+    // Email dipakai sebagai kredensial login, jadi formatnya harus valid.
+    if (!isValidEmail(email.trim())) {
+      toast.error('Format email tidak valid (contoh: nama@perusahaan.com)');
+      return;
+    }
     const normalizedPhone = normalizeIndonesianPhoneDigits(phone);
     if (normalizedPhone && !isValidIndonesianPhone(normalizedPhone)) {
       toast.error('Format No HP Indonesia tidak valid (contoh: 081234567890 atau +62 812-3456-7890)');
@@ -74,6 +84,10 @@ export default function Users() {
     }
     if (!editingUser?.id && !password.trim()) {
       toast.error('Password wajib diisi untuk pegawai baru');
+      return;
+    }
+    if (password.trim() && password.trim().length < 6) {
+      toast.error('Password minimal 6 karakter');
       return;
     }
 
@@ -130,7 +144,7 @@ export default function Users() {
         title="Manajemen Pegawai"
         subtitle={`${users.length} pegawai terdaftar`}
         action={
-          <Button onClick={openNew} className="gap-2">
+          <Button onClick={openNew} requiresConnection className="gap-2">
             <Plus className="w-4 h-4" />
             Tambah Pegawai
           </Button>
@@ -139,9 +153,13 @@ export default function Users() {
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         {isLoading ? (
-          <div className="flex h-32 items-center justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-          </div>
+          online ? (
+            <div className="flex h-32 items-center justify-center">
+              <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+            </div>
+          ) : (
+            <OfflineState onRetry={refetch} />
+          )
         ) : users.length === 0 ? (
           <div className="flex h-32 items-center justify-center text-gray-500">
             Belum ada pegawai
@@ -263,7 +281,7 @@ export default function Users() {
                 <label className="block text-xs font-medium text-gray-700 mb-1.5">
                   Password {editingUser ? <span className="text-gray-400 font-normal">(Kosongkan jika tidak diubah)</span> : <span className="text-red-500">*</span>}
                 </label>
-                <input type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400" placeholder="••••••••" />
+                <input type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-400" placeholder="Minimal 6 karakter" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1.5">Role</label>
@@ -313,7 +331,7 @@ export default function Users() {
             </div>
             <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setIsModalOpen(false)}>Batal</Button>
-              <Button onClick={handleSave} disabled={isSaving}>
+              <Button onClick={handleSave} requiresConnection disabled={isSaving}>
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null}
                 Simpan
               </Button>

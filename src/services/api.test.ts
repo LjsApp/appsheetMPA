@@ -82,6 +82,30 @@ describe('fetchApi', () => {
     expect(JSON.parse(options.body as string)).toEqual({ email: 'a@x.com', password: 'rahasia' });
   });
 
+  it('mengirim token di body (bukan URL) untuk POST saat terautentikasi', async () => {
+    useAuthStore.setState({ token: 'tok' });
+    fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'success', data: {} }));
+
+    await fetchApi('saveInquiry', 'POST', { id: 'i1', name: 'x' });
+
+    // Token tidak boleh bocor di URL (log server/proxy) untuk permintaan tulis.
+    expect(calledUrl()).toBe(`${ENV.API_BASE_URL}?action=saveInquiry`);
+    expect(calledUrl()).not.toContain('token=');
+    expect(JSON.parse(calledOptions().body as string)).toMatchObject({
+      id: 'i1',
+      name: 'x',
+      token: 'tok',
+    });
+  });
+
+  it('melempar NetworkError saat offline untuk permintaan GET', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+
+    await expect(fetchApi('getInquiries')).rejects.toThrow('Tidak ada koneksi');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('melempar error saat respons HTTP tidak OK', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse('boom', false, 500));
 

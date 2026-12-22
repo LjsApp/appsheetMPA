@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { Plus, Edit2, Trash2, Loader2, FileText, Upload, X, Bell, AlertTriangle } from 'lucide-react';
 import { PageHeader, Button, FormField, Input } from '@/components/ui';
 import SearchableSelect from '@/components/SearchableSelect';
@@ -6,6 +6,10 @@ import DataTable from '@/components/DataTable';
 import Modal from '@/components/Modal';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import TableToolbar from '@/components/TableToolbar';
+import DraftIndicator from '@/components/DraftIndicator';
+import OfflineState from '@/components/OfflineState';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { Inquiry } from '@/types';
 import { useForm } from 'react-hook-form';
 import { useInquiriesPaged, useInquiryDeadlines, useSaveInquiry, useDeleteInquiry, useCustomers, usePics, useUploadFile } from '@/hooks/useData';
@@ -50,7 +54,19 @@ function formatDate(d: string) {
 
 interface UploadedDoc { name: string; url: string; }
 
+interface InquiryDraft {
+  customer_id: string;
+  pic_id: string;
+  request_title: string;
+  request_number: string;
+  request_date: string;
+  offer_deadline: string;
+  status: Inquiry['status'];
+  notes: string;
+}
+
 export default function Inquiries() {
+  const online = useOnlineStatus();
   const [search, setSearch] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
@@ -63,7 +79,7 @@ export default function Inquiries() {
   const [showNotif, setShowNotif] = useState(false);
 
   const debouncedSearch = useDebouncedValue(search, 300);
-  const { data, isLoading, isError } = useInquiriesPaged({
+  const { data, isLoading, isError, refetch } = useInquiriesPaged({
     search: debouncedSearch || undefined,
     status: activeTab === 'All' ? undefined : activeTab,
     limit: rowsPerPage,
@@ -83,6 +99,29 @@ export default function Inquiries() {
   // oxlint-disable-next-line react/incompatible-library
   const watchCustomerId = watch('customer_id');
   const user = useAuthStore(state => state.user);
+
+  // Draft lokal untuk form "Buat Inquiry" saja (anti-putus koneksi).
+  const { load: loadDraft, save: saveDraft, clear: clearDraft, savedAt, restored } =
+    useFormDraft<InquiryDraft>('inquiry-new', { enabled: isModalOpen && !editingId });
+
+  // Simpan draft otomatis setiap isian form berubah (mode buat baru).
+  useEffect(() => {
+    if (!isModalOpen || editingId) return;
+    // oxlint-disable-next-line react/incompatible-library
+    const sub = watch((values) => {
+      saveDraft({
+        customer_id: values.customer_id ?? '',
+        pic_id: values.pic_id ?? '',
+        request_title: values.request_title ?? '',
+        request_number: values.request_number ?? '',
+        request_date: values.request_date ?? '',
+        offer_deadline: values.offer_deadline ?? '',
+        status: (values.status ?? 'Jalan') as Inquiry['status'],
+        notes: values.notes ?? '',
+      });
+    });
+    return () => sub.unsubscribe();
+  }, [isModalOpen, editingId, watch, saveDraft]);
 
   // Compute effective progress status for an inquiry
   // We now rely purely on the database status which is actively synced across the app
@@ -121,7 +160,8 @@ export default function Inquiries() {
   };
 
   const openCreate = () => {
-    reset({});
+    const d = loadDraft();
+    reset(d ?? {});
     setSelectedFiles([]);
     setUploadedDocs([]);
     setEditingId(null);
@@ -224,6 +264,7 @@ export default function Inquiries() {
         setIsModalOpen(false);
         setSelectedFiles([]);
         setUploadedDocs([]);
+        if (!editingId) clearDraft();
         toast.success(editingId ? 'Permintaan berhasil diperbarui' : 'Permintaan berhasil ditambahkan');
       },
       onError: () => toast.error('Gagal menyimpan permintaan'),
@@ -375,7 +416,7 @@ export default function Inquiries() {
                 )}
               </div>
             )}
-            <Button onClick={openCreate}><Plus className="w-4 h-4" /> Buat Inquiry</Button>
+            <Button requiresConnection onClick={openCreate}><Plus className="w-4 h-4" /> Buat Inquiry</Button>
           </div>
         }
       />
@@ -405,7 +446,11 @@ export default function Inquiries() {
           />
 
           {isLoading ? (
-            <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+            online ? (
+              <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+            ) : (
+              <OfflineState onRetry={refetch} />
+            )
           ) : isError ? (
             <div className="text-red-500 text-center p-4">Gagal memuat data dari Google Sheets.</div>
           ) : (
@@ -426,6 +471,8 @@ export default function Inquiries() {
       {/* Modal Form */}
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingId ? 'Edit Inquiry' : 'Buat Inquiry Baru'} size="lg">
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+
+          {!editingId && <DraftIndicator savedAt={savedAt} restored={restored} onClear={clearDraft} />}
 
           {/* Customer & PIC */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -542,7 +589,7 @@ export default function Inquiries() {
 
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)} disabled={isBusy}>Batal</Button>
-            <Button type="submit" loading={isBusy}>
+            <Button type="submit" requiresConnection loading={isBusy}>
               {isUploading ? 'Mengupload...' : editingId ? 'Simpan Perubahan' : 'Buat Inquiry'}
             </Button>
           </div>

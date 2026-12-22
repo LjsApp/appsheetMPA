@@ -1,4 +1,4 @@
-﻿import { useState, useMemo } from 'react';
+﻿import { useState, useMemo, useEffect } from 'react';
 import { Plus, Edit2, Trash2, Loader2, Building2, Users } from 'lucide-react';
 import { PageHeader, Button, Input, FormField } from '@/components/ui';
 import DataTable from '@/components/DataTable';
@@ -11,8 +11,31 @@ import { useForm } from 'react-hook-form';
 import { useVendors, useSaveVendor, useDeleteVendor, usePicVendors, useSavePicVendor, useDeletePicVendor, useUploadFile } from '@/hooks/useData';
 import { toast } from '@/store/toastStore';
 import { generateId } from '@/lib/utils';
+import DraftIndicator from '@/components/DraftIndicator';
+import OfflineState from '@/components/OfflineState';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+
+interface VendorDraft {
+  code: string;
+  vendor_name: string;
+  address: string;
+  email: string;
+  products: string;
+  bank_name: string;
+  bank_account_name: string;
+  bank_account_number: string;
+}
+
+interface PicVendorDraft {
+  name: string;
+  vendor_id: string;
+  position: string;
+  phone: string;
+}
 
 export default function Vendors() {
+  const online = useOnlineStatus();
   const [activeTab, setActiveTab] = useState<'vendors' | 'pics'>('vendors');
   const [search, setSearch] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -29,12 +52,12 @@ export default function Vendors() {
   const [editingPicId, setEditingPicId] = useState<string | null>(null);
   const [isEditingPic, setIsEditingPic] = useState(false);
 
-  const { data: vendors = [], isLoading: isLoadingVendors, isError: isErrorVendors } = useVendors();
+  const { data: vendors = [], isLoading: isLoadingVendors, isError: isErrorVendors, refetch: refetchVendors } = useVendors();
   const saveVendor = useSaveVendor();
   const deleteVendor = useDeleteVendor();
   const uploadFile = useUploadFile();
 
-  const { data: pics = [], isLoading: isLoadingPics, isError: isErrorPics } = usePicVendors();
+  const { data: pics = [], isLoading: isLoadingPics, isError: isErrorPics, refetch: refetchPics } = usePicVendors();
   const savePic = useSavePicVendor();
   const deletePic = useDeletePicVendor();
 
@@ -43,6 +66,46 @@ export default function Vendors() {
   // watch() react-hook-form tidak dapat dianalisis React Compiler.
   // oxlint-disable-next-line react/incompatible-library
   const picVendorId = picForm.watch('vendor_id');
+
+  // Draft lokal untuk form tambah (anti-putus koneksi) — hanya mode buat baru.
+  const { load: loadVendorDraft, save: saveVendorDraft, clear: clearVendorDraft, savedAt: vendorSavedAt, restored: vendorRestored } =
+    useFormDraft<VendorDraft>('vendor-new', { enabled: isVendorModalOpen && !isEditingVendor });
+  const { load: loadPicDraft, save: savePicDraft, clear: clearPicDraft, savedAt: picSavedAt, restored: picRestored } =
+    useFormDraft<PicVendorDraft>('pic-vendor-new', { enabled: isPicModalOpen && !isEditingPic });
+
+  // Simpan draft otomatis setiap isian form berubah (mode tambah).
+  useEffect(() => {
+    if (!isVendorModalOpen || isEditingVendor) return;
+    // oxlint-disable-next-line react/incompatible-library
+    const sub = vendorForm.watch((values) => {
+      saveVendorDraft({
+        code: values.code ?? '',
+        vendor_name: values.vendor_name ?? '',
+        address: values.address ?? '',
+        email: values.email ?? '',
+        products: values.products ?? '',
+        bank_name: values.bank_name ?? '',
+        bank_account_name: values.bank_account_name ?? '',
+        bank_account_number: values.bank_account_number ?? '',
+      });
+    });
+    return () => sub.unsubscribe();
+  }, [isVendorModalOpen, isEditingVendor, vendorForm, saveVendorDraft]);
+
+  useEffect(() => {
+    if (!isPicModalOpen || isEditingPic) return;
+    // oxlint-disable-next-line react/incompatible-library
+    const sub = picForm.watch((values) => {
+      savePicDraft({
+        name: values.name ?? '',
+        vendor_id: values.vendor_id ?? '',
+        position: values.position ?? '',
+        phone: values.phone ?? '',
+      });
+    });
+    return () => sub.unsubscribe();
+  }, [isPicModalOpen, isEditingPic, picForm, savePicDraft]);
+
 
   const filteredVendors = useMemo(() => vendors.filter(v =>
     (v.vendor_name || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -60,7 +123,7 @@ export default function Vendors() {
 
   // --- Vendor Actions ---
   const openCreateVendor = () => {
-    vendorForm.reset({ npwp: '' });
+    vendorForm.reset({ npwp: '', ...(loadVendorDraft() ?? {}) });
     setSelectedNpwpFile(null);
     setEditingVendorId(null);
     setIsEditingVendor(false);
@@ -127,6 +190,7 @@ export default function Vendors() {
     saveVendor.mutate(payload, {
       onSuccess: () => {
         setIsVendorModalOpen(false);
+        if (!editingVendorId) clearVendorDraft();
         toast.success(isEditingVendor ? 'Vendor berhasil diperbarui' : 'Vendor berhasil ditambahkan');
       },
       onError: () => toast.error('Gagal menyimpan vendor'),
@@ -169,7 +233,7 @@ export default function Vendors() {
 
   // --- PIC Actions ---
   const openCreatePic = () => {
-    picForm.reset({});
+    picForm.reset(loadPicDraft() ?? {});
     setEditingPicId(null);
     setIsEditingPic(false);
     setIsPicModalOpen(true);
@@ -198,6 +262,7 @@ export default function Vendors() {
     savePic.mutate(payload, {
       onSuccess: () => {
         setIsPicModalOpen(false);
+        if (!editingPicId) clearPicDraft();
         toast.success(isEditingPic ? 'PIC berhasil diperbarui' : 'PIC berhasil ditambahkan');
       },
       onError: () => toast.error('Gagal menyimpan PIC'),
@@ -331,7 +396,7 @@ export default function Vendors() {
         title="Vendors & PICs"
         subtitle={`${vendors.length} vendor, ${pics.length} PIC terdaftar`}
         action={
-          <Button onClick={activeTab === 'vendors' ? openCreateVendor : openCreatePic}>
+          <Button requiresConnection onClick={activeTab === 'vendors' ? openCreateVendor : openCreatePic}>
             <Plus className="w-4 h-4" /> Tambah {activeTab === 'vendors' ? 'Vendor' : 'PIC'}
           </Button>
         }
@@ -371,7 +436,11 @@ export default function Vendors() {
           {/* Data Table */}
           {activeTab === 'vendors' ? (
             isLoadingVendors ? (
-              <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+              online ? (
+                <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+              ) : (
+                <OfflineState onRetry={refetchVendors} />
+              )
             ) : isErrorVendors ? (
               <div className="text-red-500 text-center p-4">Gagal memuat data vendor.</div>
             ) : (
@@ -379,7 +448,11 @@ export default function Vendors() {
             )
           ) : (
             isLoadingPics ? (
-              <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+              online ? (
+                <div className="flex justify-center p-12 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>
+              ) : (
+                <OfflineState onRetry={refetchPics} />
+              )
             ) : isErrorPics ? (
               <div className="text-red-500 text-center p-4">Gagal memuat data PIC vendor.</div>
             ) : (
@@ -404,6 +477,7 @@ export default function Vendors() {
         title={isEditingVendor ? 'Edit Vendor' : 'Tambah Vendor'}
       >
         <form onSubmit={vendorForm.handleSubmit(onVendorSubmit)} className="space-y-4">
+          {!isEditingVendor && <DraftIndicator savedAt={vendorSavedAt} restored={vendorRestored} onClear={clearVendorDraft} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Kode Vendor" required error={vendorForm.formState.errors.code?.message}>
               <Input {...vendorForm.register('code', { required: 'Wajib diisi' })} placeholder="Contoh: VEN-123" error={!!vendorForm.formState.errors.code} />
@@ -490,7 +564,7 @@ export default function Vendors() {
           
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setIsVendorModalOpen(false)} disabled={saveVendor.isPending || uploadFile.isPending}>Batal</Button>
-            <Button type="submit" loading={saveVendor.isPending || uploadFile.isPending}>
+            <Button type="submit" requiresConnection loading={saveVendor.isPending || uploadFile.isPending}>
               {isEditingVendor ? 'Simpan Perubahan' : 'Tambah Vendor'}
             </Button>
           </div>
@@ -503,6 +577,7 @@ export default function Vendors() {
         title={isEditingPic ? 'Edit PIC' : 'Tambah PIC'}
       >
         <form onSubmit={picForm.handleSubmit(onPicSubmit)} className="space-y-4">
+          {!isEditingPic && <DraftIndicator savedAt={picSavedAt} restored={picRestored} onClear={clearPicDraft} />}
           <FormField label="Nama PIC" required error={picForm.formState.errors.name?.message}>
             <Input {...picForm.register('name', { required: 'Wajib diisi' })} placeholder="Nama Lengkap" error={!!picForm.formState.errors.name} />
           </FormField>
@@ -525,7 +600,7 @@ export default function Vendors() {
           </FormField>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setIsPicModalOpen(false)} disabled={savePic.isPending}>Batal</Button>
-            <Button type="submit" loading={savePic.isPending}>
+            <Button type="submit" requiresConnection loading={savePic.isPending}>
               {isEditingPic ? 'Simpan Perubahan' : 'Tambah PIC'}
             </Button>
           </div>

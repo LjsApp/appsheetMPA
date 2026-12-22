@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { PageHeader, Button } from '@/components/ui';
 import { useAuditLogs } from '@/hooks/useData';
 import { Loader2, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
+import OfflineState from '@/components/OfflineState';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 const PAGE_SIZE = 50;
 
@@ -45,6 +47,8 @@ export default function AuditLogs() {
   const hasMore = data?.has_more ?? false;
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
+  const online = useOnlineStatus();
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -60,9 +64,13 @@ export default function AuditLogs() {
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         {isLoading ? (
-          <div className="flex h-32 items-center justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-          </div>
+          online ? (
+            <div className="flex h-32 items-center justify-center">
+              <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+            </div>
+          ) : (
+            <OfflineState onRetry={refetch} />
+          )
         ) : items.length === 0 ? (
           <div className="flex h-32 items-center justify-center text-gray-500">
             Belum ada aktivitas

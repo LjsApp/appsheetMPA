@@ -1,5 +1,7 @@
 import { type ReactNode } from 'react';
+import { WifiOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 interface PageHeaderProps {
   title: string;
@@ -122,6 +124,8 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
+  /** Bila true, tombol otomatis nonaktif + bertanda "Offline" saat tidak ada koneksi. */
+  requiresConnection?: boolean;
 }
 
 const BTN_VARIANTS = {
@@ -136,17 +140,24 @@ const BTN_SIZES = {
   lg: 'px-6 py-2.5 text-base',
 };
 
-export function Button({ variant = 'primary', size = 'md', loading, children, className, disabled, ...props }: ButtonProps) {
+export function Button({ variant = 'primary', size = 'md', loading, requiresConnection, children, className, disabled, title, ...props }: ButtonProps) {
+  const online = useOnlineStatus();
+  // Saat offline, tombol aksi tulis dinonaktifkan sebagai penanda bahwa aksi butuh koneksi.
+  const offlineBlocked = requiresConnection === true && !online;
   return (
     <button
       className={cn(
-        'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-1',
+        // shrink-0 + whitespace-nowrap: tombol tidak boleh gepeng/terpotong
+        // ketika ruang menyempit, mis. saat label bertambah penanda offline.
+        'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium rounded-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-1',
         BTN_VARIANTS[variant],
         BTN_SIZES[size],
-        (disabled || loading) && 'opacity-60 cursor-not-allowed',
+        (disabled || loading) && 'cursor-not-allowed opacity-60',
+        offlineBlocked && 'cursor-not-allowed opacity-70 saturate-50',
         className,
       )}
-      disabled={disabled || loading}
+      disabled={disabled || loading || offlineBlocked}
+      title={offlineBlocked ? 'Tidak ada koneksi internet' : title}
       {...props}
     >
       {loading && (
@@ -156,6 +167,12 @@ export function Button({ variant = 'primary', size = 'md', loading, children, cl
         </svg>
       )}
       {children}
+      {offlineBlocked && !loading && (
+        <span className="ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide">
+          <WifiOff className="h-2.5 w-2.5" />
+          Offline
+        </span>
+      )}
     </button>
   );
 }

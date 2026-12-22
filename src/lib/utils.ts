@@ -83,3 +83,8 @@ export function isValidIndonesianPhone(raw: unknown): boolean {
   if (!d) return true;
   return /^8[1-9][0-9]{7,11}$/.test(d);
 }
+
+/** Validasi format email sederhana (dipakai untuk kredensial login). */
+export function isValidEmail(raw: unknown): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(raw ?? '').trim());
+}

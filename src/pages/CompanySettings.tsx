@@ -5,6 +5,8 @@ import { useCompany, useSaveCompany } from '@/hooks/useData';
 import { useForm, Controller } from 'react-hook-form';
 import { getDriveImageUrl, generateId } from '@/lib/utils';
 import { toast } from '@/store/toastStore';
+import OfflineState from '@/components/OfflineState';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 interface CompanyForm {
   name: string;
   short_name: string;
@@ -16,8 +18,10 @@ interface CompanyForm {
 }
 
 export default function CompanySettings() {
-  const { data: company, isLoading } = useCompany();
+  const { data: company, isLoading, refetch } = useCompany();
   const saveCompany = useSaveCompany();
+
+  const online = useOnlineStatus();
 
   const [logoOverride, setLogoOverride] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -119,7 +123,9 @@ export default function CompanySettings() {
   };
 
   if (isLoading) {
-    return <div className="flex h-[50vh] items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-600" /></div>;
+    return online
+      ? <div className="flex h-[50vh] items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-600" /></div>
+      : <div className="flex h-[50vh] items-center justify-center"><OfflineState onRetry={refetch} /></div>;
   }
 
   return (
@@ -255,7 +261,7 @@ export default function CompanySettings() {
         </div>
 
         <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex justify-end">
-          <Button type="submit" loading={saveCompany.isPending}>
+          <Button type="submit" loading={saveCompany.isPending} requiresConnection>
             <Save className="w-4 h-4" />
             Simpan Pengaturan
           </Button>

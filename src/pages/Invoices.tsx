@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, Receipt, Plus, X, Trash2, Printer, Pencil, SendHorizonal, BadgeCheck, HandCoins, FileText } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
@@ -13,6 +13,10 @@ import { VerificationVerifierList } from '@/components/VerificationStatusPanel';
 import SearchableSelect from '@/components/SearchableSelect';
 import { toast } from '@/store/toastStore';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
+import DraftIndicator from '@/components/DraftIndicator';
+import OfflineState from '@/components/OfflineState';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 // Helper di scope modul agar pemanggilan impure tidak dilakukan di dalam scope komponen
 function makeInvoiceId(): string {
@@ -23,14 +27,28 @@ function makeTimestampId(): string {
   return generateId('ROW');
 }
 
+// Bentuk isian yang disimpan sebagai draft lokal (anti-putus koneksi).
+interface InvoiceCreateDraft {
+  selectedPoId: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  deliveryAddress: string;
+}
+
+interface InvoicePaymentDraft {
+  paymentDate: string;
+  paymentNote: string;
+}
+
 export default function Invoices() {
+  const online = useOnlineStatus();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('Semua');
   const debouncedSearch = useDebouncedValue(searchTerm, 300);
-  const { data: invoicesData, isLoading: loadingInv } = useInvoicesPaged({
+  const { data: invoicesData, isLoading: loadingInv, refetch: refetchInv } = useInvoicesPaged({
     search: debouncedSearch || undefined,
     paymentStatus: paymentStatusFilter === 'Semua' ? undefined : paymentStatusFilter,
     limit: rowsPerPage,
@@ -43,7 +61,7 @@ export default function Invoices() {
     () => new Set(invoicePoInIds.map(i => i.po_in_id).filter(Boolean) as string[]),
     [invoicePoInIds]
   );
-  const { data: poIns = [], isLoading: loadingPo } = usePoIns();
+  const { data: poIns = [], isLoading: loadingPo, refetch: refetchPoIns } = usePoIns();
   const { data: customers = [] } = useCustomers();
   const { data: company } = useCompany();
   const { data: users = [] } = useUsers();
@@ -77,7 +95,65 @@ export default function Invoices() {
   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; id: string | null; title: string }>({ isOpen: false, id: null, title: '' });
 
   const isLoading = loadingInv || loadingPo;
+  const refetchAll = () => { void refetchInv(); void refetchPoIns(); };
   const [requestingVerificationId, setRequestingVerificationId] = useState<string | null>(null);
+
+  // ── Draft autosave lokal (anti-putus koneksi) ──────────────────────────────
+  const { load: loadInvDraft, save: saveInvDraft, clear: clearInvDraft, savedAt: invSavedAt, restored: invRestored } =
+    useFormDraft<InvoiceCreateDraft>('invoice-new', { enabled: showModal });
+  const { load: loadPayDraft, save: savePayDraft, clear: clearPayDraft, savedAt: paySavedAt, restored: payRestored } =
+    useFormDraft<InvoicePaymentDraft>(
+      paymentModal.invoice ? `invoice-pay:${paymentModal.invoice.id}` : null,
+      { enabled: paymentModal.isOpen }
+    );
+
+  // Pulihkan draft saat modal Buat Invoice dibuka.
+  const [prevShowModal, setPrevShowModal] = useState(showModal);
+  if (showModal !== prevShowModal) {
+    setPrevShowModal(showModal);
+    if (showModal) {
+      const d = loadInvDraft();
+      if (d) {
+        setSelectedPoId(d.selectedPoId ?? '');
+        setInvoiceNumber(d.invoiceNumber ?? '');
+        if (d.invoiceDate) setInvoiceDate(d.invoiceDate);
+        setDeliveryAddress(d.deliveryAddress ?? '');
+        const po = poIns.find(p => p.id === (d.selectedPoId ?? ''));
+        const cust = po
+          ? customers.find(c => (po.customer_id && c.id === po.customer_id) || (po.customer_name && c.company_name === po.customer_name))
+          : undefined;
+        const opts: { label: string; value: string }[] = [];
+        if (cust?.office_address) opts.push({ label: 'Alamat Kantor', value: cust.office_address });
+        if (cust?.warehouse_address) opts.push({ label: 'Alamat Gudang', value: cust.warehouse_address });
+        setAddressOptions(opts);
+        setAddressChoice(d.deliveryAddress && opts.some(o => o.value === d.deliveryAddress) ? d.deliveryAddress : '');
+      }
+    }
+  }
+
+  // Pulihkan draft saat modal pembayaran dibuka (per invoice).
+  const [prevPayOpen, setPrevPayOpen] = useState(paymentModal.isOpen);
+  if (paymentModal.isOpen !== prevPayOpen) {
+    setPrevPayOpen(paymentModal.isOpen);
+    if (paymentModal.isOpen) {
+      const d = loadPayDraft();
+      if (d) {
+        if (d.paymentDate) setPaymentDate(d.paymentDate);
+        setPaymentNote(d.paymentNote ?? '');
+      }
+    }
+  }
+
+  // Simpan draft otomatis saat isian berubah.
+  useEffect(() => {
+    if (!showModal) return;
+    saveInvDraft({ selectedPoId, invoiceNumber, invoiceDate, deliveryAddress });
+  }, [showModal, saveInvDraft, selectedPoId, invoiceNumber, invoiceDate, deliveryAddress]);
+
+  useEffect(() => {
+    if (!paymentModal.isOpen || !paymentModal.invoice) return;
+    savePayDraft({ paymentDate, paymentNote });
+  }, [paymentModal.isOpen, paymentModal.invoice, savePayDraft, paymentDate, paymentNote]);
 
   const toInputDate = (d?: string): string => {
     if (!d) return new Date().toISOString().split('T')[0];
@@ -184,6 +260,7 @@ export default function Invoices() {
         saveInquiry.mutate({ ...inquiry, status: 'Invoice', updated_date: new Date().toISOString() });
       }
 
+      clearInvDraft();
       setShowModal(false);
       resetModal();
       toast.success('Invoice berhasil dibuat');
@@ -251,6 +328,7 @@ export default function Invoices() {
         saveInquiry.mutate({ ...inquiry, status: 'Selesai', updated_date: new Date().toISOString() });
       }
 
+      clearPayDraft();
       setPaymentModal({ isOpen: false, invoice: null });
       setPaymentFile(null);
       setPaymentNote('');
@@ -396,6 +474,7 @@ export default function Invoices() {
           </button>
         </div>
         <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+          {!isEdit && <DraftIndicator savedAt={invSavedAt} restored={invRestored} onClear={clearInvDraft} />}
           {!isEdit && (
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1.5">Pilih PO In</label>
@@ -486,6 +565,7 @@ export default function Invoices() {
           <Button variant="secondary" onClick={() => { if (isEdit) { setEditModal({ isOpen: false, invoice: null }); } else { setShowModal(false); } resetModal(); }}>Batal</Button>
           <Button
             variant="primary"
+            requiresConnection
             onClick={isEdit ? handleEdit : handleCreate}
             disabled={(!isEdit && !selectedPoId) || !invoiceNumber || isCreating}
           >
@@ -517,6 +597,7 @@ export default function Invoices() {
             </button>
           </div>
           <div className="p-4 sm:p-6 overflow-y-auto">
+            <DraftIndicator savedAt={paySavedAt} restored={payRestored} onClear={clearPayDraft} />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Kolom Kiri: Info & Input Tanggal/Catatan */}
               <div className="space-y-4">
@@ -625,6 +706,7 @@ export default function Invoices() {
             <Button variant="secondary" onClick={() => { setPaymentModal({ isOpen: false, invoice: null }); setPaymentFile(null); setPaymentNote(''); }}>Batal</Button>
             <Button
               variant="primary"
+              requiresConnection
               onClick={handlePaymentSubmit}
               disabled={isCreating}
             >
@@ -643,7 +725,7 @@ export default function Invoices() {
         title="Invoice"
         subtitle={`${total} Invoice`}
         action={
-          <Button variant="primary" onClick={() => { resetModal(); setShowModal(true); }}>
+          <Button variant="primary" requiresConnection onClick={() => { resetModal(); setShowModal(true); }}>
             <Plus className="w-4 h-4" />
             Tambah Invoice
           </Button>
@@ -671,7 +753,11 @@ export default function Invoices() {
         </TableToolbar>
 
         {isLoading ? (
-          <div className="py-12 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
+          online ? (
+            <div className="py-12 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
+          ) : (
+            <OfflineState onRetry={refetchAll} />
+          )
         ) : dataWithDetails.length === 0 ? (
           <div className="py-12 flex flex-col items-center justify-center text-gray-500">
             <Receipt className="w-12 h-12 text-gray-300 mb-3" />
@@ -706,26 +792,6 @@ export default function Invoices() {
                     </td>
                     <td className="px-5 py-4 align-middle max-w-[200px] truncate text-gray-900" title={item.delivery_address}>{item.delivery_address || '-'}</td>
                     <td className="px-5 py-4 align-middle">
-                      {item.verification_status === 'Terverifikasi' ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                          Terverifikasi
-                        </span>
-                      ) : item.verification_status === 'Ditolak' ? (
-                        <div className="flex flex-col gap-1">
-                          <span className="inline-flex w-max items-center px-2 py-1 rounded-md text-[11px] font-medium bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20" title={item.verification_note}>
-                            Ditolak
-                          </span>
-                          <span className="text-[10px] text-gray-500 italic max-w-[120px] truncate" title={item.verification_note}>Note: {item.verification_note}</span>
-                        </div>
-                      ) : item.verification_status === 'Menunggu Verifikasi' ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20">
-                          Menunggu Verifikasi
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium bg-gray-50 text-gray-700 ring-1 ring-inset ring-gray-600/20">
-                          Perlu Verifikasi
-                        </span>
-                      )}
                       <VerificationVerifierList doc={item} docType="invoice" compact />
                     </td>
                     <td className="px-5 py-4 align-middle">

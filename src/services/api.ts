@@ -6,8 +6,11 @@ const DEFAULT_TIMEOUT_MS = 30000;
 // GET bersifat aman diulang; POST tidak (beberapa aksi berefek samping, mis. penomoran otomatis).
 const MAX_GET_RETRIES = 2;
 // POST yang membawa `id` bersifat idempoten (dijaga di server), sehingga aman dicoba ulang.
-// Bila koneksi putus, tunggu koneksi kembali maksimal selama ini sebelum mencoba lagi.
-const POST_RETRY_WAIT_MS = 60000;
+// Bila koneksi putus sesaat, tunggu koneksi kembali maksimal selama ini sebelum mencoba lagi
+// (dibuat singkat agar UI tidak "menggantung" terlalu lama).
+const POST_RETRY_WAIT_MS = 10000;
+// Pesan seragam saat perangkat benar-benar offline (dipakai untuk gagal-cepat).
+const OFFLINE_MESSAGE = 'Tidak ada koneksi internet. Periksa jaringan Anda lalu coba lagi.';
 
 /** Error koneksi (putus / tidak stabil / timeout), dibedakan dari error dari server. */
 export class NetworkError extends Error {
@@ -78,22 +81,35 @@ async function requestOnce(url: string, options: RequestInit, action: string) {
 }
 
 export async function fetchApi(action: string, method: string = 'GET', data?: any) {
+  const isPost = method === 'POST';
+  const isPlainObject = !!data && typeof data === 'object' && !Array.isArray(data);
   const token = useAuthStore.getState().token;
+
+  // Gagal-cepat: bila perangkat terdeteksi offline, jangan biarkan UI berputar
+  // menunggu timeout. Perubahan tulis tidak dikirim dan user diberi tahu.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const offlineError = new NetworkError(OFFLINE_MESSAGE);
+    console.warn(`[API] ${offlineError.message} (${action})`);
+    throw offlineError;
+  }
+
   let url = `${ENV.API_BASE_URL}?action=${action}`;
-  if (token) url += `&token=${encodeURIComponent(token)}`;
-  
+  // Token hanya boleh berada di URL untuk GET (GAS tidak menerima body pada GET).
+  // Untuk POST, token dikirim di body agar tidak tercatat di log server/proxy.
+  if (!isPost && token) url += `&token=${encodeURIComponent(token)}`;
+
   const options: RequestInit = {
     method,
     redirect: 'follow',
   };
 
-  if (method === 'POST') {
+  if (isPost) {
     options.headers = {
       'Content-Type': 'text/plain;charset=utf-8', // GAS requires text/plain to avoid CORS preflight issues for simple POST
     };
-    if (data) {
-      options.body = JSON.stringify(data);
-    }
+    const payload: Record<string, unknown> = isPlainObject ? { ...(data as Record<string, unknown>) } : {};
+    if (token) payload.token = token;
+    options.body = JSON.stringify(payload);
   } else if (data && typeof data === 'object' && !Array.isArray(data)) {
     // GET: kirim sebagai query param (mis. limit/offset untuk paginasi)
     for (const [key, value] of Object.entries(data as Record<string, unknown>)) {

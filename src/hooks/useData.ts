@@ -831,7 +831,14 @@ export function useLogoutAllDevices() {
   const queryClient = useQueryClient();
   return useMutation<{ success: boolean; token: string }, Error, void>({
     mutationFn: () => fetchApi('logoutAllDevices', 'POST', {}),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      // Simpan token baru LEBIH DULU agar perangkat ini tidak ikut ter-logout.
+      // Jika invalidateQuery berjalan sebelum token baru tersimpan, refetch akan
+      // memakai token lama yang sudah di-revoke server -> memicu auto-logout.
+      if (res?.token) {
+        const user = useAuthStore.getState().user;
+        if (user) useAuthStore.getState().login(user, res.token);
+      }
       queryClient.invalidateQueries({ queryKey: ['users'] });
     },
   });

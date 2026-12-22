@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, Printer, Plus, Pencil, X, Upload, FileText, SendHorizonal } from 'lucide-react';
@@ -12,14 +12,28 @@ import { VerificationVerifierList } from '@/components/VerificationStatusPanel';
 import AddPoOutModal from '@/components/AddPoOutModal';
 import GeneratePoModal from '@/components/GeneratePoModal';
 import TableToolbar from '@/components/TableToolbar';
+import DraftIndicator from '@/components/DraftIndicator';
+import OfflineState from '@/components/OfflineState';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useAuthStore } from '@/store/authStore';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
 import { toast } from '@/store/toastStore';
 
+interface PoOutEditDraft {
+  editPoNumber: string;
+  editCreatedDate: string;
+  editDueDate: string;
+  editSubject: string;
+  editRefDate: string;
+  editRef: string;
+}
+
 export default function PurchaseOrders() {
+  const online = useOnlineStatus();
   const user = useAuthStore(state => state.user);
   const navigate = useNavigate();
-  const { data: poIns = [], isLoading: loadingPoIns } = usePoIns();
+  const { data: poIns = [], isLoading: loadingPoIns, refetch: refetchPoIns } = usePoIns();
   const { data: vendors = [] } = useVendors();
   const { data: users = [] } = useUsers();
   const { settings: docSettings } = useDocumentSettings();
@@ -46,6 +60,7 @@ export default function PurchaseOrders() {
   const total = data?.total ?? 0;
   const totalRows = data?.total_items ?? total;
   const isLoading = loadingPOs || loadingPoIns;
+  const refetchAll = () => { void refetchPOs(); void refetchPoIns(); };
 
   // Edit modal state
   const [editModal, setEditModal] = useState<{ isOpen: boolean; po: PurchaseOrder | null }>({ isOpen: false, po: null });
@@ -60,6 +75,32 @@ export default function PurchaseOrders() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isSaving, setIsSaving] = useState(false);
   const uploadFile = useUploadFile();
+
+  // Draft autosave (anti putus koneksi) — per dokumen PO Out.
+  const poOutDraftKey = editModal.isOpen && editModal.po ? `po-out-edit:${editModal.po.id}` : null;
+  const { load: loadPoOutDraft, save: savePoOutDraft, clear: clearPoOutDraft, savedAt: poOutSavedAt, restored: poOutRestored } =
+    useFormDraft<PoOutEditDraft>(poOutDraftKey, { enabled: editModal.isOpen });
+
+  const [prevEditOpen, setPrevEditOpen] = useState(false);
+  if (prevEditOpen !== editModal.isOpen) {
+    setPrevEditOpen(editModal.isOpen);
+    if (editModal.isOpen) {
+      const d = loadPoOutDraft();
+      if (d) {
+        setEditPoNumber(d.editPoNumber ?? '');
+        setEditCreatedDate(d.editCreatedDate ?? '');
+        setEditDueDate(d.editDueDate ?? '');
+        setEditSubject(d.editSubject ?? '');
+        setEditRefDate(d.editRefDate ?? '');
+        setEditRef(d.editRef ?? '');
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!editModal.isOpen) return;
+    savePoOutDraft({ editPoNumber, editCreatedDate, editDueDate, editSubject, editRefDate, editRef });
+  }, [editModal.isOpen, savePoOutDraft, editPoNumber, editCreatedDate, editDueDate, editSubject, editRefDate, editRef]);
 
   const handleContinueAdd = (qt: NeracaQuotation) => {
     setShowAddModal(false);
@@ -173,6 +214,7 @@ export default function PurchaseOrders() {
         savePO.mutate({ ...poData, pdf_url: pdfUrl });
       }).catch(e => console.warn('PDF generation failed:', e));
 
+      clearPoOutDraft();
       setEditModal({ isOpen: false, po: null });
       setNewFiles([]);
       toast.success('PO Out berhasil diperbarui');
@@ -250,7 +292,7 @@ export default function PurchaseOrders() {
         title="PO Out"
         subtitle={`${totalRows} PO Out`}
         action={
-          <Button onClick={() => setShowAddModal(true)} className="gap-2">
+          <Button requiresConnection onClick={() => setShowAddModal(true)} className="gap-2">
             <Plus className="w-4 h-4" />
             Tambah PO Out
           </Button>
@@ -267,9 +309,13 @@ export default function PurchaseOrders() {
           searchPlaceholder="Cari customer, vendor, no. PO..."
         />
         {isLoading ? (
-          <div className="flex h-32 items-center justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-          </div>
+          online ? (
+            <div className="flex h-32 items-center justify-center">
+              <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+            </div>
+          ) : (
+            <OfflineState onRetry={refetchAll} />
+          )
         ) : purchaseOrders.length === 0 ? (
           <div className="flex h-32 items-center justify-center text-gray-500">
             Belum ada data PO Out
@@ -330,26 +376,6 @@ export default function PurchaseOrders() {
                           {formatCurrency(Number(po.total_nilai))}
                         </td>
                         <td className="px-6 py-4">
-                          {po.verification_status === 'Terverifikasi' ? (
-                            <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                              Terverifikasi
-                            </span>
-                          ) : po.verification_status === 'Ditolak' ? (
-                            <div className="flex flex-col gap-1">
-                              <span className="inline-flex w-max items-center px-2 py-1 rounded-md text-[11px] font-medium bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20" title={po.verification_note}>
-                                Ditolak
-                              </span>
-                              <span className="text-[10px] text-gray-500 italic max-w-[120px] truncate" title={po.verification_note}>Note: {po.verification_note}</span>
-                            </div>
-                          ) : po.verification_status === 'Menunggu Verifikasi' ? (
-                            <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20">
-                              Menunggu Verifikasi
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium bg-gray-50 text-gray-700 ring-1 ring-inset ring-gray-600/20">
-                              Perlu Verifikasi
-                            </span>
-                          )}
                           <VerificationVerifierList doc={po} docType="po_out" compact />
                         </td>
                         <td className="px-6 py-4">
@@ -440,6 +466,7 @@ export default function PurchaseOrders() {
               </button>
             </div>
             <div className="p-4 sm:p-6 overflow-y-auto">
+              <DraftIndicator savedAt={poOutSavedAt} restored={poOutRestored} onClear={clearPoOutDraft} />
               <div className="bg-gray-50 border border-gray-100 rounded-lg px-4 py-2 text-sm text-gray-600 mb-4">
                 Vendor: <span className="font-semibold text-gray-800">{editModal.po.vendor_name}</span>
               </div>
@@ -550,7 +577,7 @@ export default function PurchaseOrders() {
             </div>
             <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setEditModal({ isOpen: false, po: null })}>Batal</Button>
-              <Button variant="primary" onClick={handleSaveEdit} disabled={isSaving}>
+              <Button variant="primary" requiresConnection onClick={handleSaveEdit} disabled={isSaving}>
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null}
                 Simpan
               </Button>

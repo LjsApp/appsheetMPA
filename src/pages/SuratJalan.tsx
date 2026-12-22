@@ -1,9 +1,13 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, FileText, Plus, X, Trash2, Printer, Edit2 } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import TableToolbar from '@/components/TableToolbar';
+import DraftIndicator from '@/components/DraftIndicator';
+import OfflineState from '@/components/OfflineState';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useSuratJalanPaged, useSuratJalanPoInIds, useSaveSuratJalan, usePoIns, useDeleteSuratJalan, fetchApi, useUploadFile, useCustomers } from '@/hooks/useData';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import type { POIn } from '@/types';
@@ -15,13 +19,25 @@ import { prepareUploadPayload } from '@/lib/mobile';
 import { toast } from '@/store/toastStore';
 import { generateId } from '@/lib/utils';
 
+interface SjNewDraft {
+  selectedPoId: string;
+}
+
+interface SjEditDraft {
+  editSjNumber: string;
+  editCreatedDate: string;
+  editEkspedisi: string;
+  editDeliveryAddress: string;
+}
+
 export default function SuratJalanList() {
+  const online = useOnlineStatus();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const debouncedSearch = useDebouncedValue(searchTerm, 300);
-  const { data: sjData, isLoading: loadingSJ } = useSuratJalanPaged({
+  const { data: sjData, isLoading: loadingSJ, refetch: refetchSJ } = useSuratJalanPaged({
     search: debouncedSearch || undefined,
     limit: rowsPerPage,
     offset: (currentPage - 1) * rowsPerPage,
@@ -29,7 +45,7 @@ export default function SuratJalanList() {
   const suratJalanList = useMemo(() => sjData?.items ?? [], [sjData]);
   const total = sjData?.total ?? 0;
   const { data: suratJalanPoInIds = [] } = useSuratJalanPoInIds();
-  const { data: poIns = [], isLoading: loadingPo } = usePoIns();
+  const { data: poIns = [], isLoading: loadingPo, refetch: refetchPoIns } = usePoIns();
   const { data: customers = [] } = useCustomers();
   const saveSJ = useSaveSuratJalan();
   const uploadFile = useUploadFile();
@@ -50,6 +66,46 @@ export default function SuratJalanList() {
   const [editEkspedisi, setEditEkspedisi] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
+  // Draft autosave (anti putus koneksi) — form buat & edit Surat Jalan.
+  const { load: loadSjNewDraft, save: saveSjNewDraft, clear: clearSjNewDraft, savedAt: sjNewSavedAt, restored: sjNewRestored } =
+    useFormDraft<SjNewDraft>('surat-jalan-new', { enabled: showModal });
+  const sjEditDraftKey = editSjId ? `surat-jalan-edit:${editSjId}` : null;
+  const { load: loadSjEditDraft, save: saveSjEditDraft, clear: clearSjEditDraft, savedAt: sjEditSavedAt, restored: sjEditRestored } =
+    useFormDraft<SjEditDraft>(sjEditDraftKey, { enabled: Boolean(editSjId) });
+
+  const [prevShowModal, setPrevShowModal] = useState(false);
+  if (prevShowModal !== showModal) {
+    setPrevShowModal(showModal);
+    if (showModal) {
+      const d = loadSjNewDraft();
+      if (d) setSelectedPoId(d.selectedPoId ?? '');
+    }
+  }
+
+  const [prevEditSjId, setPrevEditSjId] = useState<string | null>(null);
+  if (prevEditSjId !== editSjId) {
+    setPrevEditSjId(editSjId);
+    if (editSjId) {
+      const d = loadSjEditDraft();
+      if (d) {
+        setEditSjNumber(d.editSjNumber ?? '');
+        setEditCreatedDate(d.editCreatedDate ?? '');
+        setEditEkspedisi(d.editEkspedisi ?? '');
+        setEditDeliveryAddress(d.editDeliveryAddress ?? '');
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!showModal) return;
+    saveSjNewDraft({ selectedPoId });
+  }, [showModal, saveSjNewDraft, selectedPoId]);
+
+  useEffect(() => {
+    if (!editSjId) return;
+    saveSjEditDraft({ editSjNumber, editCreatedDate, editEkspedisi, editDeliveryAddress });
+  }, [editSjId, saveSjEditDraft, editSjNumber, editCreatedDate, editEkspedisi, editDeliveryAddress]);
+
   const parseResiData = (sj: any) => {
     if (sj.resi_data) {
       try {
@@ -63,6 +119,7 @@ export default function SuratJalanList() {
   };
 
   const isLoading = loadingSJ || loadingPo;
+  const refetchAll = () => { void refetchSJ(); void refetchPoIns(); };
 
   const handleDelete = (id: string, sjNumber: string) => {
     setDeleteModal({ isOpen: true, id, title: `Hapus Surat Jalan ${sjNumber}` });
@@ -125,6 +182,7 @@ export default function SuratJalanList() {
         updated_date: new Date().toISOString(),
       };
       await saveSJ.mutateAsync(data);
+      clearSjNewDraft();
       setShowModal(false);
       setSelectedPoId('');
       toast.success('Surat Jalan berhasil dibuat');
@@ -155,7 +213,7 @@ export default function SuratJalanList() {
         title="Surat Jalan"
         subtitle={`${total} Delivery Order`}
         action={
-          <Button variant="primary" onClick={() => setShowModal(true)}>
+          <Button variant="primary" requiresConnection onClick={() => setShowModal(true)}>
             <Plus className="w-4 h-4" />
             Tambah SJ
           </Button>
@@ -173,7 +231,11 @@ export default function SuratJalanList() {
         />
 
         {isLoading ? (
-          <div className="py-12 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
+          online ? (
+            <div className="py-12 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
+          ) : (
+            <OfflineState onRetry={refetchAll} />
+          )
         ) : dataWithDetails.length === 0 ? (
           <div className="py-12 flex flex-col items-center justify-center text-gray-500">
             <FileText className="w-12 h-12 text-gray-300 mb-3" />
@@ -376,6 +438,7 @@ export default function SuratJalanList() {
               </button>
             </div>
             <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+              <DraftIndicator savedAt={sjNewSavedAt} restored={sjNewRestored} onClear={clearSjNewDraft} />
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1.5">Pilih PO In</label>
                 <SearchableSelect
@@ -410,6 +473,7 @@ export default function SuratJalanList() {
               <Button variant="secondary" onClick={() => { setShowModal(false); setSelectedPoId(''); }}>Batal</Button>
               <Button
                 variant="primary"
+                requiresConnection
                 onClick={handleCreateSJ}
                 disabled={!selectedPoId || isCreating}
               >
@@ -433,6 +497,7 @@ export default function SuratJalanList() {
             <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-6 overflow-y-auto">
               {/* Left Column */}
               <div className="space-y-4">
+                <DraftIndicator savedAt={sjEditSavedAt} restored={sjEditRestored} onClear={clearSjEditDraft} />
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1.5">No Surat Jalan</label>
                   <input
@@ -584,6 +649,7 @@ export default function SuratJalanList() {
               <Button variant="secondary" onClick={() => setEditSjId(null)}>Batal</Button>
               <Button
                 variant="primary"
+                requiresConnection
                 disabled={isSavingEdit}
                 onClick={async () => {
                   const existingSj = suratJalanList.find(s => s.id === editSjId);
@@ -655,6 +721,7 @@ export default function SuratJalanList() {
                         toast.success('PDF Surat Jalan berhasil diperbarui di Google Drive');
                       }).catch(e => console.warn('PDF generation failed:', e));
 
+                      clearSjEditDraft();
                       setEditSjId(null);
                       toast.success('Surat Jalan berhasil diperbarui');
                     } catch {

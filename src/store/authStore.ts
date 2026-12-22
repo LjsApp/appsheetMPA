@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { ENV } from '@/config/env';
 import { clearAllFormDrafts } from '@/hooks/useFormDraft';
+import { clearPersistedQueryCache } from '@/lib/queryCache';
 
 export interface User {
   id: string;
@@ -33,8 +34,9 @@ export const useAuthStore = create<AuthState>()(
       apiBaseUrl: ENV.API_BASE_URL,
       login: (user, token) => set({ user, token, isAuthenticated: true, apiBaseUrl: ENV.API_BASE_URL }),
       logout: () => {
-        // Buang draft form agar data isian tidak tertinggal di perangkat.
+        // Buang draft form & cache data agar tidak tertinggal di perangkat.
         clearAllFormDrafts();
+        clearPersistedQueryCache();
         set({ user: null, token: null, isAuthenticated: false, apiBaseUrl: undefined });
       },
     }),

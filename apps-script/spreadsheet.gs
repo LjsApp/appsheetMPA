@@ -102,10 +102,14 @@ const clearCache = (sheetName) => {
 }
 
 // ─── Password hashing (SHA-256 + salt) ───────────────────────────────────────
-// Format baru : "sha256$<salt>$<iterations>$<hash>" (iterasi HMAC-SHA256)
+// Format baru : "sha256$<salt>$<iterations>$<hash>" (rantai iterasi SHA-256)
 // Format lama : "sha256$<salt>$<hash>" (single-pass, tetap didukung untuk verifikasi)
 const PASSWORD_HASH_PREFIX = 'sha256';
-const PASSWORD_HASH_ITERATIONS = 10000;
+// Jumlah iterasi key-stretching. Dijaga moderat agar tetap cepat & aman dari
+// pembatasan pemanggilan layanan Utilities saat loop berjalan (10.000 iterasi
+// memakan waktu lama per login/simpan). Keamanan diperkuat salt acak per-user
+// dan rate limit login (LOGIN_MAX_ATTEMPTS_).
+const PASSWORD_HASH_ITERATIONS = 1000;
 
 const toHex_ = (bytes) => bytes.map(function (b) {
   return ('0' + ((b + 256) % 256).toString(16)).slice(-2);
@@ -120,18 +124,21 @@ const hashPassword_ = (password, salt) => {
   ));
 };
 
-// Hash kuat: iterasi HMAC-SHA256 (key stretching) untuk memperlambat brute force
+// Hash kuat: rantai SHA-256 berulang (key stretching) untuk memperlambat brute force.
+// Penting: Utilities.computeDigest() mengembalikan number[] dan itu TIDAK valid
+// sebagai argumen computeHmacSha256Signature() (butuh String/byte[]). Karena itu
+// rantai dibangun dengan computeDigest pada nilai hex (string) agar tanda tangannya valid.
 const hashPasswordStrong_ = (password, salt, iterations) => {
   var rounds = iterations > 0 ? iterations : PASSWORD_HASH_ITERATIONS;
-  var digest = Utilities.computeDigest(
-    Utilities.DigestAlgorithm.SHA_256,
-    salt + '::' + password,
-    Utilities.Charset.UTF_8
-  );
+  var value = salt + '::' + password;
   for (var i = 0; i < rounds; i++) {
-    digest = Utilities.computeHmacSha256Signature(digest, salt);
+    value = toHex_(Utilities.computeDigest(
+      Utilities.DigestAlgorithm.SHA_256,
+      value,
+      Utilities.Charset.UTF_8
+    ));
   }
-  return toHex_(digest);
+  return value;
 };
 
 // Format baru: sha256$salt$iterations$hash  (format lama: sha256$salt$hash)

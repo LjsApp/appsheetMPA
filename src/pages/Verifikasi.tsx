@@ -11,14 +11,19 @@ import { Loader2, Check, X, FileText, ShoppingCart, Receipt, Mail, Banknote } fr
 import { formatDate, formatCurrency, generateId } from '@/lib/utils';
 import type { PurchaseOrder, Invoice, InternalLetter } from '@/types';
 import { generateAndUploadPdf } from '@/lib/pdfGenerator';
+import OfflineState from '@/components/OfflineState';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+
+/** Keterangan tooltip untuk tombol aksi tulis yang dinonaktifkan saat offline. */
+const OFFLINE_HINT = 'Tidak ada koneksi internet';
 
 export default function Verifikasi() {
   const { user } = useAuthStore();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { data: purchaseOrders = [], isLoading: poLoading } = usePurchaseOrders();
-  const { data: invoices = [], isLoading: invLoading } = useInvoices();
-  const { data: letters = [], isLoading: ilLoading } = useInternalLetters();
+  const { data: purchaseOrders = [], isLoading: poLoading, refetch: refetchPO } = usePurchaseOrders();
+  const { data: invoices = [], isLoading: invLoading, refetch: refetchInv } = useInvoices();
+  const { data: letters = [], isLoading: ilLoading, refetch: refetchIL } = useInternalLetters();
   const savePO = useSavePurchaseOrder();
   const saveInvoice = useSaveInvoice();
   const saveIL = useSaveInternalLetter();
@@ -29,6 +34,10 @@ export default function Verifikasi() {
   const { data: vendors = [] } = useVendors();
   const { data: notifications = [] } = useNotifications();
   const { settings: docSettings } = useDocumentSettings();
+
+  const online = useOnlineStatus();
+
+  const refetchAll = () => { void refetchPO(); void refetchInv(); void refetchIL(); };
 
   const canVerifyPO = isUserVerifierFor(user?.id, 'po_out', docSettings);
   const canVerifyInvoice = isUserVerifierFor(user?.id, 'invoice', docSettings);
@@ -330,7 +339,11 @@ export default function Verifikasi() {
 
   const openDoc = (type: string, id: string) => { navigate(`/${type}/${id}`); };
 
-  if (poLoading || invLoading || ilLoading) return <div className="p-8 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-blue-600" /></div>;
+  if (poLoading || invLoading || ilLoading) {
+    return online
+      ? <div className="p-8 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-blue-600" /></div>
+      : <div className="p-8 flex justify-center"><OfflineState onRetry={refetchAll} /></div>;
+  }
 
   return (
     <div className="space-y-6">
@@ -414,7 +427,7 @@ export default function Verifikasi() {
                         <VerificationVerifierList doc={po} docType="po_out" compact />
                         <div className="grid grid-cols-3 gap-2 pt-1">
                           <button onClick={() => openDoc('po', po.id)} className="py-2 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg flex items-center justify-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
-                          <button onClick={() => handleApprove('po', po)} disabled={savePO.isPending} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1 disabled:opacity-50"><Check className="w-3.5 h-3.5" /> Setuju</button>
+                          <button onClick={() => handleApprove('po', po)} disabled={savePO.isPending || !online} title={!online ? OFFLINE_HINT : undefined} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"><Check className="w-3.5 h-3.5" /> Setuju</button>
                           <button onClick={() => setRejectModal({ isOpen: true, type: 'po', id: po.id, docNumber: po.po_number })} className="py-2 text-xs font-medium bg-red-50 text-red-600 rounded-lg flex items-center justify-center gap-1"><X className="w-3.5 h-3.5" /> Tolak</button>
                         </div>
                       </div>
@@ -468,7 +481,7 @@ export default function Verifikasi() {
                           <td className="px-5 py-4 text-right">
                             <div className="flex items-center justify-end gap-2">
                               <button onClick={() => openDoc('po', po.id)} className="px-3 py-1.5 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 flex items-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
-                              <button onClick={() => handleApprove('po', po)} disabled={savePO.isPending} className="px-3 py-1.5 text-xs font-medium bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 flex items-center gap-1 disabled:opacity-50"><Check className="w-3.5 h-3.5" /> Setuju</button>
+                              <button onClick={() => handleApprove('po', po)} disabled={savePO.isPending || !online} title={!online ? OFFLINE_HINT : undefined} className="px-3 py-1.5 text-xs font-medium bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"><Check className="w-3.5 h-3.5" /> Setuju</button>
                               <button onClick={() => setRejectModal({ isOpen: true, type: 'po', id: po.id, docNumber: po.po_number })} className="px-3 py-1.5 text-xs font-medium bg-red-50 text-red-600 rounded-lg hover:bg-red-100 flex items-center gap-1"><X className="w-3.5 h-3.5" /> Tolak</button>
                             </div>
                           </td>
@@ -511,7 +524,7 @@ export default function Verifikasi() {
                         </div>
                         <div className="grid grid-cols-3 gap-2 pt-1">
                           <button onClick={() => openDoc('invoices', inv.id)} className="py-2 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg flex items-center justify-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
-                          <button onClick={() => handleApprove('invoice', inv)} disabled={saveInvoice.isPending} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1 disabled:opacity-50"><Check className="w-3.5 h-3.5" /> Setuju</button>
+                          <button onClick={() => handleApprove('invoice', inv)} disabled={saveInvoice.isPending || !online} title={!online ? OFFLINE_HINT : undefined} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"><Check className="w-3.5 h-3.5" /> Setuju</button>
                           <button onClick={() => setRejectModal({ isOpen: true, type: 'invoice', id: inv.id, docNumber: inv.invoice_number })} className="py-2 text-xs font-medium bg-red-50 text-red-600 rounded-lg flex items-center justify-center gap-1"><X className="w-3.5 h-3.5" /> Tolak</button>
                         </div>
                       </div>
@@ -550,7 +563,7 @@ export default function Verifikasi() {
                         <td className="px-5 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
                             <button onClick={() => openDoc('invoices', inv.id)} className="px-3 py-1.5 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 flex items-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
-                            <button onClick={() => handleApprove('invoice', inv)} disabled={saveInvoice.isPending} className="px-3 py-1.5 text-xs font-medium bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 flex items-center gap-1 disabled:opacity-50"><Check className="w-3.5 h-3.5" /> Setuju</button>
+                            <button onClick={() => handleApprove('invoice', inv)} disabled={saveInvoice.isPending || !online} title={!online ? OFFLINE_HINT : undefined} className="px-3 py-1.5 text-xs font-medium bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"><Check className="w-3.5 h-3.5" /> Setuju</button>
                             <button onClick={() => setRejectModal({ isOpen: true, type: 'invoice', id: inv.id, docNumber: inv.invoice_number })} className="px-3 py-1.5 text-xs font-medium bg-red-50 text-red-600 rounded-lg hover:bg-red-100 flex items-center gap-1"><X className="w-3.5 h-3.5" /> Tolak</button>
                           </div>
                         </td>
@@ -600,7 +613,7 @@ export default function Verifikasi() {
                         <VerificationVerifierList doc={letter} docType="internal_letter" compact />
                         <div className="grid grid-cols-3 gap-2 pt-1">
                           <button onClick={() => openDoc('internal-letters', letter.id)} className="py-2 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg flex items-center justify-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
-                          <button onClick={() => { setBuktiFile(null); setBuktiUrl(letter.bukti_tf_url || null); setIlVerifNote(''); setIlApproveModal({ isOpen: true, letter }); }} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1"><Check className="w-3.5 h-3.5" /> Setuju</button>
+                          <button onClick={() => { setBuktiFile(null); setBuktiUrl(letter.bukti_tf_url || null); setIlVerifNote(''); setIlApproveModal({ isOpen: true, letter }); }} disabled={!online} title={!online ? OFFLINE_HINT : undefined} className="py-2 text-xs font-medium bg-emerald-500 text-white rounded-lg flex items-center justify-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"><Check className="w-3.5 h-3.5" /> Setuju</button>
                           <button onClick={() => { setIlRejectReason(''); setIlRejectModal({ isOpen: true, letter }); }} className="py-2 text-xs font-medium bg-red-50 text-red-600 rounded-lg flex items-center justify-center gap-1"><X className="w-3.5 h-3.5" /> Tolak</button>
                         </div>
                       </div>
@@ -658,7 +671,9 @@ export default function Verifikasi() {
                             <button onClick={() => openDoc('internal-letters', letter.id)} className="px-3 py-1.5 text-xs font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 flex items-center gap-1"><FileText className="w-3.5 h-3.5" /> Lihat</button>
                             <button
                               onClick={() => { setBuktiFile(null); setBuktiUrl(letter.bukti_tf_url || null); setIlVerifNote(''); setIlApproveModal({ isOpen: true, letter }); }}
-                              className="px-3 py-1.5 text-xs font-medium bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 flex items-center gap-1"
+                              disabled={!online}
+                              title={!online ? OFFLINE_HINT : undefined}
+                              className="px-3 py-1.5 text-xs font-medium bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               <Check className="w-3.5 h-3.5" /> Setuju
                             </button>
@@ -694,7 +709,7 @@ export default function Verifikasi() {
               <textarea required value={rejectReason} onChange={e => setRejectReason(e.target.value)} className="w-full px-4 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent min-h-[100px] resize-none" placeholder="Misal: Harga vendor salah, mohon revisi..." />
               <div className="flex justify-end gap-3 pt-4">
                 <button type="button" onClick={() => setRejectModal({ isOpen: false, type: 'po', id: '', docNumber: '' })} className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-xl hover:bg-gray-50">Batal</button>
-                <button type="submit" disabled={savePO.isPending || saveInvoice.isPending} className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-50">Tolak Dokumen</button>
+                <button type="submit" disabled={savePO.isPending || saveInvoice.isPending || !online} title={!online ? OFFLINE_HINT : undefined} className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed">Tolak Dokumen</button>
               </div>
             </form>
           </div>
@@ -754,7 +769,7 @@ export default function Verifikasi() {
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 px-4 sm:px-6 py-3 sm:py-4 bg-gray-50 border-t border-gray-100 shrink-0">
               <button onClick={() => setIlApproveModal({ isOpen: false, letter: null })} disabled={isProcessingIL || isUploadingBukti} className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50">Batal</button>
-              <button onClick={handleILApprove} disabled={isProcessingIL || isUploadingBukti || !buktiUrl} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed">
+              <button onClick={handleILApprove} disabled={isProcessingIL || isUploadingBukti || !buktiUrl || !online} title={!online ? OFFLINE_HINT : undefined} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed">
                 {isProcessingIL ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 Konfirmasi & Setujui
               </button>
@@ -776,7 +791,7 @@ export default function Verifikasi() {
               <textarea required value={ilRejectReason} onChange={e => setIlRejectReason(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-red-400 focus:border-transparent min-h-[100px] resize-none text-sm" placeholder="Misal: Harga tidak sesuai, mohon revisi..." />
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setIlRejectModal({ isOpen: false, letter: null })} className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-xl hover:bg-gray-50">Batal</button>
-                <button type="submit" disabled={isProcessingIL} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-50">
+                <button type="submit" disabled={isProcessingIL || !online} title={!online ? OFFLINE_HINT : undefined} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed">
                   {isProcessingIL ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                   Tolak IL
                 </button>

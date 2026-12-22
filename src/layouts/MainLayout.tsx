@@ -84,6 +84,51 @@ function isGroup(item: SubItem | GroupItem): item is GroupItem {
   return 'children' in item;
 }
 
+// ─── Bottom Navigation (mobile) ───────────────────────────────────────────────
+function BottomTab({ to, icon: Icon, label, active, badge }: {
+  to: string;
+  icon: React.ElementType;
+  label: string;
+  active: boolean;
+  badge?: number;
+}) {
+  return (
+    <Link to={to} className="group flex flex-col items-center justify-center gap-0.5 h-full w-full">
+      <span className={cn(
+        'relative flex items-center justify-center w-14 h-7 rounded-full transition-colors',
+        active ? 'bg-blue-50 text-blue-600' : 'text-gray-500 group-hover:text-gray-700'
+      )}>
+        <Icon className="w-[22px] h-[22px]" />
+        {badge && badge > 0 ? (
+          <span className="absolute -top-1 right-3 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
+            {badge > 9 ? '9+' : badge}
+          </span>
+        ) : null}
+      </span>
+      <span className={cn('text-[10.5px] font-medium transition-colors', active ? 'text-blue-600' : 'text-gray-500')}>{label}</span>
+    </Link>
+  );
+}
+
+function BottomMenuButton({ icon: Icon, label, active, onClick }: {
+  icon: React.ElementType;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" onClick={onClick} className="group flex flex-col items-center justify-center gap-0.5 h-full w-full">
+      <span className={cn(
+        'flex items-center justify-center w-14 h-7 rounded-full transition-colors',
+        active ? 'bg-blue-50 text-blue-600' : 'text-gray-500 group-hover:text-gray-700'
+      )}>
+        <Icon className="w-[22px] h-[22px]" />
+      </span>
+      <span className={cn('text-[10.5px] font-medium transition-colors', active ? 'text-blue-600' : 'text-gray-500')}>{label}</span>
+    </button>
+  );
+}
+
 export default function MainLayout() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -110,6 +155,12 @@ export default function MainLayout() {
     () => isUserAnyVerifier(user?.id, docSettings),
     [user?.id, docSettings]
   );
+
+  const roleName = useMemo(() => {
+    if (!user) return '';
+    if (isSuperAdmin) return 'Super Admin';
+    return roles.find(r => r.id === user.role_id)?.role_name || '';
+  }, [user, roles, isSuperAdmin]);
 
   // Force logout if current user or their role is Inactive
   useEffect(() => {
@@ -435,6 +486,44 @@ export default function MainLayout() {
         </nav>
 
         <div className="p-4 border-t border-gray-200 space-y-1">
+          {isSuperAdmin && (
+            <button
+              onClick={async () => {
+                if (confirm('Apakah Anda yakin ingin inisialisasi Database dan Drive? Ini akan membuat struktur folder Master di Google Drive Anda dan tabel yang kurang.')) {
+                  setInitLoading(true);
+                  try {
+                    const res = await fetchApi('initDatabaseAndDrive', 'POST', {});
+                    alert(res.message);
+                  } catch (e: any) {
+                    alert('Gagal inisialisasi: ' + e.message);
+                  } finally {
+                    setInitLoading(false);
+                  }
+                }
+              }}
+              disabled={initLoading}
+              className={cn(
+                "flex items-center rounded-md text-sm font-medium transition-colors w-full disabled:opacity-50 text-indigo-700 hover:bg-indigo-50",
+                showLabels ? "gap-3 px-3 py-2" : "justify-center p-2.5"
+              )}
+              title={showLabels ? undefined : "Init DB & Drive"}
+            >
+              <DatabaseZap className="w-5 h-5 flex-shrink-0 text-indigo-500" />
+              {showLabels && <span>{initLoading ? 'Inisialisasi...' : 'Init DB & Drive'}</span>}
+            </button>
+          )}
+          <button
+            onClick={handleLogoutAllDevices}
+            disabled={logoutAllDevices.isPending}
+            className={cn(
+              "flex items-center rounded-md text-sm font-medium transition-colors w-full disabled:opacity-50 text-gray-700 hover:bg-gray-100 hover:text-gray-900",
+              showLabels ? "gap-3 px-3 py-2" : "justify-center p-2.5"
+            )}
+            title={showLabels ? undefined : "Keluar Peranti Lain"}
+          >
+            <Shield className="w-5 h-5 flex-shrink-0 text-gray-400" />
+            {showLabels && <span>Keluar Peranti Lain</span>}
+          </button>
           {/* Settings Links */}
           {canAccess('/settings/company') && (
             <Link
@@ -510,71 +599,34 @@ export default function MainLayout() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Header */}
-        <header className="min-h-14 sm:min-h-16 pt-safe bg-white border-b border-gray-200 flex items-center justify-between px-3 sm:px-6 shadow-sm z-[100] relative transition-all print:hidden shrink-0 gap-2">
-          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+        <header className="min-h-14 sm:min-h-16 pt-safe bg-white/95 backdrop-blur border-b border-gray-200 flex items-center justify-between px-3 sm:px-6 z-[100] relative print:hidden shrink-0 gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
-              onClick={() => setMobileOpenPath(location.pathname)}
-              className="p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 rounded-md transition-colors md:hidden shrink-0"
-              aria-label="Buka menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <button 
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 rounded-md transition-colors hidden md:inline-flex shrink-0"
+              className="p-2 -ml-1 text-gray-500 hover:bg-gray-100 hover:text-gray-900 rounded-lg transition-colors hidden md:inline-flex shrink-0"
               aria-label="Toggle sidebar"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <Link to="/" className="flex items-center gap-2 md:hidden shrink-0">
-              <img src="/logo.png" alt="SAPP" className="w-6 h-6 object-contain" />
-              <span className="font-extrabold text-blue-700 text-base tracking-tight">SAPP</span>
-            </Link>
-            {isSuperAdmin && (
-              <button
-                onClick={async () => {
-                  if (confirm('Apakah Anda yakin ingin inisialisasi Database dan Drive? Ini akan membuat struktur folder Master di Google Drive Anda dan tabel yang kurang.')) {
-                    setInitLoading(true);
-                    try {
-                      const res = await fetchApi('initDatabaseAndDrive', 'POST', {});
-                      alert(res.message);
-                    } catch (e: any) {
-                      alert('Gagal inisialisasi: ' + e.message);
-                    } finally {
-                      setInitLoading(false);
-                    }
-                  }
-                }}
-                disabled={initLoading}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-md text-xs sm:text-sm font-medium transition-colors shrink-0"
-                title="Init DB & Drive"
-              >
-                <DatabaseZap className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">{initLoading ? 'Inisialisasi...' : 'Init DB & Drive'}</span>
-                <span className="sm:hidden">{initLoading ? '...' : 'Init DB'}</span>
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 font-bold text-sm shrink-0">
-              {user?.name?.[0]?.toUpperCase() || 'U'}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-semibold text-sm shrink-0 shadow-sm">
+                {user?.name?.[0]?.toUpperCase() || 'U'}
+              </div>
+              <div className="min-w-0 leading-tight">
+                <p className="text-sm font-semibold text-gray-900 truncate max-w-[140px] sm:max-w-[220px]">{user?.name || 'User'}</p>
+                {roleName && <p className="text-[11px] text-gray-400 truncate hidden sm:block">{roleName}</p>}
+              </div>
             </div>
-            <span className="text-sm font-medium text-gray-800 hidden sm:inline max-w-[140px] truncate">{user?.name || 'User'}</span>
+          </div>
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
             <NotificationBell />
             <button
-              onClick={handleLogoutAllDevices}
-              disabled={logoutAllDevices.isPending}
-              className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors disabled:opacity-50"
-              title="Keluar dari semua perangkat lain"
-            >
-              <Shield className="w-4 h-4" />
-            </button>
-            <button
               onClick={handleLogout}
-              className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors sm:ml-1"
+              className="relative p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors focus:outline-none"
               title="Logout"
+              aria-label="Logout"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-[21px] h-[21px]" />
             </button>
           </div>
         </header>
@@ -589,105 +641,33 @@ export default function MainLayout() {
         {/* Mobile Bottom Navigation */}
         <nav
           aria-label="Navigasi Mobile"
-          className="md:hidden fixed bottom-0 inset-x-0 z-[120] bg-white/95 backdrop-blur border-t border-gray-200 pb-safe print:hidden"
+          className="md:hidden fixed bottom-0 inset-x-0 z-[120] bg-white/90 backdrop-blur-xl border-t border-gray-200/80 pb-safe shadow-[0_-2px_10px_rgba(0,0,0,0.04)] print:hidden"
         >
           <div className="grid grid-flow-col auto-cols-fr h-15">
             {canAccess('/') && (
-              <Link
-                to="/"
-                className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
-                  isPathActive('/') ? 'text-blue-600' : 'text-gray-500'
-                )}
-              >
-                <LayoutDashboard className="w-5 h-5" />
-                <span>Dashboard</span>
-              </Link>
+              <BottomTab to="/" icon={LayoutDashboard} label="Dashboard" active={isPathActive('/')} />
             )}
             {canAccess('/verifikasi') ? (
-              <Link
-                to="/verifikasi"
-                className={cn(
-                  'relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
-                  isPathActive('/verifikasi') ? 'text-blue-600' : 'text-gray-500'
-                )}
-              >
-                <div className="relative">
-                  <FileCheck2 className="w-5 h-5" />
-                  {unreadVerifCount > 0 && (
-                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
-                      {unreadVerifCount > 9 ? '9+' : unreadVerifCount}
-                    </span>
-                  )}
-                </div>
-                <span>Verifikasi</span>
-              </Link>
+              <BottomTab to="/verifikasi" icon={FileCheck2} label="Verifikasi" active={isPathActive('/verifikasi')} badge={unreadVerifCount} />
             ) : canAccess('/inquiries') ? (
-              <Link
-                to="/inquiries"
-                className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
-                  isPathActive('/inquiries') ? 'text-blue-600' : 'text-gray-500'
-                )}
-              >
-                <FileText className="w-5 h-5" />
-                <span>Inquiries</span>
-              </Link>
+              <BottomTab to="/inquiries" icon={FileText} label="Inquiries" active={isPathActive('/inquiries')} />
             ) : null}
             {canAccess('/belanja-proyek') ? (
-              <Link
-                to="/belanja-proyek"
-                className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
-                  isPathActive('/belanja-proyek') ? 'text-blue-600' : 'text-gray-500'
-                )}
-              >
-                <ShoppingBag className="w-5 h-5" />
-                <span>Belanja</span>
-              </Link>
+              <BottomTab to="/belanja-proyek" icon={ShoppingBag} label="Belanja" active={isPathActive('/belanja-proyek')} />
             ) : canAccess('/belanja-dapur') ? (
-              <Link
-                to="/belanja-dapur"
-                className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
-                  isPathActive('/belanja-dapur') ? 'text-blue-600' : 'text-gray-500'
-                )}
-              >
-                <CookingPot className="w-5 h-5" />
-                <span>Dapur</span>
-              </Link>
+              <BottomTab to="/belanja-dapur" icon={CookingPot} label="Dapur" active={isPathActive('/belanja-dapur')} />
             ) : null}
             {canAccess('/surat-jalan') ? (
-              <Link
-                to="/surat-jalan"
-                className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
-                  isPathActive('/surat-jalan') ? 'text-blue-600' : 'text-gray-500'
-                )}
-              >
-                <FileText className="w-5 h-5" />
-                <span>Surat Jalan</span>
-              </Link>
+              <BottomTab to="/surat-jalan" icon={FileText} label="Surat Jalan" active={isPathActive('/surat-jalan')} />
             ) : canAccess('/quotations') ? (
-              <Link
-                to="/quotations"
-                className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
-                  isPathActive('/quotations') ? 'text-blue-600' : 'text-gray-500'
-                )}
-              >
-                <FileCheck2 className="w-5 h-5" />
-                <span>Quotation</span>
-              </Link>
+              <BottomTab to="/quotations" icon={FileCheck2} label="Quotation" active={isPathActive('/quotations')} />
             ) : null}
-            <button
-              type="button"
+            <BottomMenuButton
+              icon={Menu}
+              label="Menu"
+              active={isMobileOpen}
               onClick={() => setMobileOpenPath(location.pathname)}
-              className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-gray-500 active:text-blue-600"
-            >
-              <Menu className="w-5 h-5" />
-              <span>Menu</span>
-            </button>
+            />
           </div>
         </nav>
       </div>

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { PageHeader, Button } from '@/components/ui';
 import CameraUploadControls from '@/components/CameraUploadControls';
 import { prepareUploadPayload } from '@/lib/mobile';
@@ -11,19 +11,38 @@ import { Loader2, Plus, Pencil, Trash2, ArrowDownCircle, ArrowUpCircle, Wallet, 
 import DocumentWatermarkFooter from '@/components/DocumentWatermarkFooter';
 import { formatCurrency, formatDate, getDriveImageUrl } from '@/lib/utils';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
+import DraftIndicator from '@/components/DraftIndicator';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import OfflineState from '@/components/OfflineState';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { BelanjaPemasukan, BelanjaPengeluaran } from '@/types';
 
+interface BelanjaDapurInDraft {
+  tanggalIn: string;
+  nominalIn: string;
+  keteranganIn: string;
+}
+
+interface BelanjaDapurOutDraft {
+  tanggalOut: string;
+  nominalOut: string;
+  keteranganOut: string;
+}
+
 export default function BelanjaDapur() {
-  const { data: pemasukan = [], isLoading: loadIn } = useBelanjaDapurIn();
-  const { data: pengeluaran = [], isLoading: loadOut } = useBelanjaDapurOut();
+  const { data: pemasukan = [], isLoading: loadIn, refetch: refetchIn } = useBelanjaDapurIn();
+  const { data: pengeluaran = [], isLoading: loadOut, refetch: refetchOut } = useBelanjaDapurOut();
   const saveIn = useSaveBelanjaDapurIn();
   const delIn = useDeleteBelanjaDapurIn();
   const saveOut = useSaveBelanjaDapurOut();
   const delOut = useDeleteBelanjaDapurOut();
   const uploadFile = useUploadFile();
   const { data: company } = useCompany();
+  const online = useOnlineStatus();
 
   const isLoading = loadIn || loadOut;
+
+  const refetchAll = () => { void refetchIn(); void refetchOut(); };
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -51,6 +70,48 @@ export default function BelanjaDapur() {
   const [fileOut, setFileOut] = useState<File | null>(null);
 
   const [isSaving, setIsSaving] = useState(false);
+
+  // Draft autosave (anti putus koneksi) — hanya untuk entri baru.
+  const { load: loadInDraft, save: saveInDraft, clear: clearInDraft, savedAt: inSavedAt, restored: inRestored } =
+    useFormDraft<BelanjaDapurInDraft>('belanja-dapur-in', { enabled: modalIn.isOpen && !modalIn.data });
+  const { load: loadOutDraft, save: saveOutDraft, clear: clearOutDraft, savedAt: outSavedAt, restored: outRestored } =
+    useFormDraft<BelanjaDapurOutDraft>('belanja-dapur-out', { enabled: modalOut.isOpen && !modalOut.data });
+
+  const [prevModalInOpen, setPrevModalInOpen] = useState(false);
+  if (prevModalInOpen !== modalIn.isOpen) {
+    setPrevModalInOpen(modalIn.isOpen);
+    if (modalIn.isOpen && !modalIn.data) {
+      const d = loadInDraft();
+      if (d) {
+        if (d.tanggalIn) setTanggalIn(d.tanggalIn);
+        setNominalIn(d.nominalIn ?? '');
+        setKeteranganIn(d.keteranganIn ?? '');
+      }
+    }
+  }
+
+  const [prevModalOutOpen, setPrevModalOutOpen] = useState(false);
+  if (prevModalOutOpen !== modalOut.isOpen) {
+    setPrevModalOutOpen(modalOut.isOpen);
+    if (modalOut.isOpen && !modalOut.data) {
+      const d = loadOutDraft();
+      if (d) {
+        if (d.tanggalOut) setTanggalOut(d.tanggalOut);
+        setNominalOut(d.nominalOut ?? '');
+        setKeteranganOut(d.keteranganOut ?? '');
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!modalIn.isOpen || modalIn.data) return;
+    saveInDraft({ tanggalIn, nominalIn, keteranganIn });
+  }, [modalIn.isOpen, modalIn.data, saveInDraft, tanggalIn, nominalIn, keteranganIn]);
+
+  useEffect(() => {
+    if (!modalOut.isOpen || modalOut.data) return;
+    saveOutDraft({ tanggalOut, nominalOut, keteranganOut });
+  }, [modalOut.isOpen, modalOut.data, saveOutDraft, tanggalOut, nominalOut, keteranganOut]);
 
   // Filtered Data
   const filteredIn = useMemo(() => {
@@ -114,6 +175,7 @@ export default function BelanjaDapur() {
       }
 
       await saveIn.mutateAsync(payload);
+      clearInDraft();
       setModalIn({ isOpen: false, data: null });
     } catch {
       alert('Gagal menyimpan pemasukan');
@@ -146,6 +208,7 @@ export default function BelanjaDapur() {
       }
 
       await saveOut.mutateAsync(payload);
+      clearOutDraft();
       setModalOut({ isOpen: false, data: null });
     } catch {
       alert('Gagal menyimpan pengeluaran');
@@ -293,13 +356,17 @@ export default function BelanjaDapur() {
               <h3 className="font-semibold text-emerald-800 flex items-center gap-2">
                 <ArrowDownCircle className="w-5 h-5" /> Pemasukan
               </h3>
-              <Button size="sm" onClick={openAddIn} className="h-8 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white">
+              <Button size="sm" requiresConnection onClick={openAddIn} className="h-8 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white">
                 <Plus className="w-3.5 h-3.5" /> Tambah
               </Button>
             </div>
             <div className="md:hidden divide-y divide-gray-100">
               {isLoading ? (
-                <div className="py-8 text-center text-gray-500 text-sm">Memuat...</div>
+                online ? (
+                  <div className="py-8 text-center text-gray-500 text-sm">Memuat...</div>
+                ) : (
+                  <OfflineState onRetry={refetchAll} />
+                )
               ) : paginatedIn.length === 0 ? (
                 <div className="py-8 text-center text-gray-400 text-sm">Tidak ada pemasukan</div>
               ) : (
@@ -342,7 +409,11 @@ export default function BelanjaDapur() {
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {isLoading ? (
-                    <tr><td colSpan={5} className="py-8 text-center text-gray-500">Memuat...</td></tr>
+                    online ? (
+                      <tr><td colSpan={5} className="py-8 text-center text-gray-500">Memuat...</td></tr>
+                    ) : (
+                      <tr><td colSpan={5}><OfflineState onRetry={refetchAll} /></td></tr>
+                    )
                   ) : paginatedIn.length === 0 ? (
                     <tr><td colSpan={5} className="py-8 text-center text-gray-400">Tidak ada pemasukan</td></tr>
                   ) : (
@@ -386,13 +457,17 @@ export default function BelanjaDapur() {
               <h3 className="font-semibold text-red-800 flex items-center gap-2">
                 <ArrowUpCircle className="w-5 h-5" /> Pengeluaran
               </h3>
-              <Button size="sm" onClick={openAddOut} className="h-8 gap-1 bg-red-600 hover:bg-red-700 text-white">
+              <Button size="sm" requiresConnection onClick={openAddOut} className="h-8 gap-1 bg-red-600 hover:bg-red-700 text-white">
                 <Plus className="w-3.5 h-3.5" /> Tambah
               </Button>
             </div>
             <div className="md:hidden divide-y divide-gray-100">
               {isLoading ? (
-                <div className="py-8 text-center text-gray-500 text-sm">Memuat...</div>
+                online ? (
+                  <div className="py-8 text-center text-gray-500 text-sm">Memuat...</div>
+                ) : (
+                  <OfflineState onRetry={refetchAll} />
+                )
               ) : paginatedOut.length === 0 ? (
                 <div className="py-8 text-center text-gray-400 text-sm">Tidak ada pengeluaran</div>
               ) : (
@@ -435,7 +510,11 @@ export default function BelanjaDapur() {
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {isLoading ? (
-                    <tr><td colSpan={5} className="py-8 text-center text-gray-500">Memuat...</td></tr>
+                    online ? (
+                      <tr><td colSpan={5} className="py-8 text-center text-gray-500">Memuat...</td></tr>
+                    ) : (
+                      <tr><td colSpan={5}><OfflineState onRetry={refetchAll} /></td></tr>
+                    )
                   ) : paginatedOut.length === 0 ? (
                     <tr><td colSpan={5} className="py-8 text-center text-gray-400">Tidak ada pengeluaran</td></tr>
                   ) : (
@@ -486,6 +565,7 @@ export default function BelanjaDapur() {
               </button>
             </div>
             <form onSubmit={handleSaveIn} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+              {!modalIn.data && <DraftIndicator savedAt={inSavedAt} restored={inRestored} onClear={clearInDraft} />}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
                 <input 
@@ -529,7 +609,7 @@ export default function BelanjaDapur() {
               </div>
               <div className="pt-4 flex justify-end gap-3">
                 <Button type="button" variant="secondary" onClick={() => setModalIn({ isOpen: false, data: null })}>Batal</Button>
-                <Button type="submit" disabled={isSaving}>
+                <Button type="submit" requiresConnection disabled={isSaving}>
                   {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                   Simpan
                 </Button>
@@ -550,6 +630,7 @@ export default function BelanjaDapur() {
               </button>
             </div>
             <form onSubmit={handleSaveOut} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+              {!modalOut.data && <DraftIndicator savedAt={outSavedAt} restored={outRestored} onClear={clearOutDraft} />}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
                 <input 
@@ -593,7 +674,7 @@ export default function BelanjaDapur() {
               </div>
               <div className="pt-4 flex justify-end gap-3">
                 <Button type="button" variant="secondary" onClick={() => setModalOut({ isOpen: false, data: null })}>Batal</Button>
-                <Button type="submit" disabled={isSaving}>
+                <Button type="submit" requiresConnection disabled={isSaving}>
                   {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                   Simpan
                 </Button>
@@ -772,6 +853,7 @@ export default function BelanjaDapur() {
               </button>
             </div>
             <form onSubmit={handleSaveIn} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+              {!modalIn.data && <DraftIndicator savedAt={inSavedAt} restored={inRestored} onClear={clearInDraft} />}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
                 <input 
@@ -819,7 +901,7 @@ export default function BelanjaDapur() {
               </div>
               <div className="pt-4 flex justify-end gap-3">
                 <Button type="button" variant="secondary" onClick={() => setModalIn({ isOpen: false, data: null })}>Batal</Button>
-                <Button type="submit" disabled={isSaving}>
+                <Button type="submit" requiresConnection disabled={isSaving}>
                   {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                   Simpan
                 </Button>
@@ -840,6 +922,7 @@ export default function BelanjaDapur() {
               </button>
             </div>
             <form onSubmit={handleSaveOut} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+              {!modalOut.data && <DraftIndicator savedAt={outSavedAt} restored={outRestored} onClear={clearOutDraft} />}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
                 <input 
@@ -887,7 +970,7 @@ export default function BelanjaDapur() {
               </div>
               <div className="pt-4 flex justify-end gap-3">
                 <Button type="button" variant="secondary" onClick={() => setModalOut({ isOpen: false, data: null })}>Batal</Button>
-                <Button type="submit" disabled={isSaving}>
+                <Button type="submit" requiresConnection disabled={isSaving}>
                   {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                   Simpan
                 </Button>

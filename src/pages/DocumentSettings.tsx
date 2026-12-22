@@ -38,6 +38,8 @@ import {
 } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/store/toastStore';
+import OfflineState from '@/components/OfflineState';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type {
   HeaderFooterDocConfig,
   HeaderFooterSettingsConfig,
@@ -158,11 +160,15 @@ function FlipControls({
 
 export default function DocumentSettings() {
   const currentUser = useAuthStore((s) => s.user);
-  const { data: users = [], isLoading: loadingUsers } = useUsers();
+  const { data: users = [], isLoading: loadingUsers, refetch: refetchUsers } = useUsers();
   const { data: company } = useCompany();
-  const { settings, isLoading: loadingSettings } = useDocumentSettings();
+  const { settings, isLoading: loadingSettings, refetch: refetchSettings } = useDocumentSettings();
   const saveSetting = useSaveDocumentSetting();
   const uploadFile = useUploadFile();
+
+  const online = useOnlineStatus();
+
+  const refetchAll = () => { void refetchUsers(); void refetchSettings(); };
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('verifikasi');
   const [verifState, setVerifState] = useState<VerificationSettingsConfig>(DEFAULT_VERIFICATION_SETTINGS);
@@ -298,9 +304,13 @@ export default function DocumentSettings() {
   };
 
   if (loadingUsers || loadingSettings) {
-    return (
+    return online ? (
       <div className="flex h-[50vh] items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      </div>
+    ) : (
+      <div className="flex h-[50vh] items-center justify-center">
+        <OfflineState onRetry={refetchAll} />
       </div>
     );
   }
@@ -446,7 +456,7 @@ export default function DocumentSettings() {
             </div>
 
             <div className="flex justify-end pt-2 border-t border-gray-100">
-              <Button onClick={handleSaveVerification} loading={saveSetting.isPending} className="gap-2">
+              <Button onClick={handleSaveVerification} loading={saveSetting.isPending} requiresConnection className="gap-2">
                 <Save className="w-4 h-4" />
                 Simpan Pengaturan Verifikasi
               </Button>
@@ -503,7 +513,7 @@ export default function DocumentSettings() {
             </div>
 
             <div className="flex justify-end pt-2 border-t border-gray-100">
-              <Button onClick={handleSaveSignatures} loading={saveSetting.isPending} className="gap-2">
+              <Button onClick={handleSaveSignatures} loading={saveSetting.isPending} requiresConnection className="gap-2">
                 <Save className="w-4 h-4" />
                 Simpan Pengaturan Tanda Tangan
               </Button>
@@ -632,7 +642,7 @@ export default function DocumentSettings() {
               </div>
 
               <div className="flex justify-end pt-2 border-t border-gray-100">
-                <Button onClick={handleSaveWhatsAppBarcode} loading={saveSetting.isPending} className="gap-2">
+                <Button onClick={handleSaveWhatsAppBarcode} loading={saveSetting.isPending} requiresConnection className="gap-2">
                   <Save className="w-4 h-4" />
                   Simpan Pengaturan WhatsApp
                 </Button>
@@ -1058,7 +1068,7 @@ export default function DocumentSettings() {
             </div>
 
             <div className="flex justify-end pt-2 border-t border-gray-100">
-              <Button onClick={handleSaveHeaderFooter} loading={saveSetting.isPending} className="gap-2">
+              <Button onClick={handleSaveHeaderFooter} loading={saveSetting.isPending} requiresConnection className="gap-2">
                 <Save className="w-4 h-4" />
                 Simpan Pengaturan Header & Footer
               </Button>

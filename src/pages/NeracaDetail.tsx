@@ -1,10 +1,12 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2, Loader2, Save, Edit2, Eye, Settings, Lock, AlertTriangle } from 'lucide-react';
 import { Button, FormField } from '@/components/ui';
 import SearchableSelect from '@/components/SearchableSelect';
 import Modal from '@/components/Modal';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
+import DraftIndicator from '@/components/DraftIndicator';
+import { useFormDraft } from '@/hooks/useFormDraft';
 import type { NeracaDetail as NeracaDetailType, NeracaItem } from '@/types';
 import { useForm, Controller } from 'react-hook-form';
 import {
@@ -31,6 +33,44 @@ const DELIVERY_TIMES = [
   '6-7 Minggu', '7-8 Minggu', '8-9 Minggu', '9-10 Minggu', '10-11 Minggu',
   '11-12 Minggu', '12-13 Minggu', '13-14 Minggu', '14-15 Minggu', '15-16 Minggu', '16-17 Minggu',
 ];
+
+// Kunci pengaturan yang dapat diedit pada panel Ongkir & Difficulty.
+type DetailEditKey =
+  | 'ongkir_a' | 'ongkir_b' | 'ongkir_c' | 'ongkir_d' | 'ongkir_e'
+  | 'ongkir_x' | 'ongkir_y' | 'ongkir_z'
+  | 'difficulty_easy' | 'difficulty_medium' | 'difficulty_hard' | 'difficulty_rare';
+
+const DETAIL_EDIT_KEYS: DetailEditKey[] = [
+  ...VK_GROUPS.map(g => `ongkir_${g.toLowerCase()}` as DetailEditKey),
+  ...KC_GROUPS.map(g => `ongkir_${g.toLowerCase()}` as DetailEditKey),
+  ...DIFFICULTIES.map(d => `difficulty_${d.toLowerCase()}` as DetailEditKey),
+];
+
+interface NeracaItemDraft {
+  vendor_id?: string;
+  category_vk?: string;
+  category_kc?: string;
+  item_customer?: string;
+  item_vendor?: string;
+  difficulty?: string;
+  dt_kc?: string;
+  dt_vk?: string;
+  qty?: number;
+  harga_beli?: number;
+  berat?: number;
+}
+
+interface VendorDiscountDraft {
+  pct: number | '';
+  cash: number | '';
+  dpPct: number | '';
+  dpCash: number | '';
+  ppnPct: number | '';
+  vdFormType: 'pct' | 'cash';
+  dpFormType: 'pct' | 'cash';
+}
+
+type DetailSettingsDraft = Partial<Record<DetailEditKey, number>>;
 
 function fmt(n: number) {
   return new Intl.NumberFormat('id-ID').format(Math.round(n));
@@ -129,10 +169,20 @@ export default function NeracaDetail() {
   const [detailDirty, setDetailDirty] = useState(false);
   const [syncedDetailData, setSyncedDetailData] = useState(detailData);
 
-  // Sinkronkan detail saat data dari server berubah, tanpa setState di dalam effect
+  // Draft lokal panel Ongkir & Difficulty (anti-putus koneksi), per neraca.
+  const { load: loadDetailDraft, save: saveDetailDraft, clear: clearDetailDraft, savedAt: detailSavedAt, restored: detailRestored } =
+    useFormDraft<DetailSettingsDraft>(`neraca-detail:${neracaId}`);
+
+  // Sinkronkan detail saat data dari server berubah + pulihkan draft, tanpa setState di dalam effect
   if (detailData !== syncedDetailData) {
     setSyncedDetailData(detailData);
-    setDetail(detailData ?? DEFAULT_DETAIL);
+    const d = loadDetailDraft();
+    if (d) {
+      setDetail({ ...(detailData ?? DEFAULT_DETAIL), ...d });
+      setDetailDirty(true);
+    } else {
+      setDetail(detailData ?? DEFAULT_DETAIL);
+    }
   }
 
   const updateDetail = (key: keyof NeracaDetailType, val: number | '') => {
@@ -149,7 +199,7 @@ export default function NeracaDetail() {
     if (!payload.id) {
       payload.id = generateId('DET');
     }
-    saveDetail.mutate(payload, { onSuccess: () => setDetailDirty(false) });
+    saveDetail.mutate(payload, { onSuccess: () => { setDetailDirty(false); clearDetailDraft(); } });
   };
 
   // --- Items ---
@@ -171,6 +221,17 @@ export default function NeracaDetail() {
   const hasInvoice = myInvoices.length > 0;
   const isLocked = hasInvoice;
 
+  // Simpan draft pengaturan ongkir/difficulty otomatis saat ada perubahan belum tersimpan.
+  useEffect(() => {
+    if (!detailDirty || isLocked) return;
+    const d: DetailSettingsDraft = {};
+    DETAIL_EDIT_KEYS.forEach(k => {
+      const v = detail[k];
+      d[k] = typeof v === 'number' ? v : 0;
+    });
+    saveDetailDraft(d);
+  }, [detail, detailDirty, isLocked, saveDetailDraft]);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [viewingItem, setViewingItem] = useState<NeracaItem | null>(null);
@@ -186,6 +247,32 @@ export default function NeracaDetail() {
   }, [vendors]);
   const [vdFormType, setVdFormType] = useState<'pct' | 'cash'>('pct');
   const [dpFormType, setDpFormType] = useState<'pct' | 'cash'>('pct');
+
+  // Draft lokal modal Diskon Vendor (anti-putus koneksi), per vendor per neraca.
+  const vdDraftKey = vendorDiscountModalId ? `neraca-vd:${neracaId}:${vendorDiscountModalId}` : null;
+  const { load: loadVdDraft, save: saveVdDraft, clear: clearVdDraft, savedAt: vdSavedAt, restored: vdRestored } =
+    useFormDraft<VendorDiscountDraft>(vdDraftKey, { enabled: !!vendorDiscountModalId });
+
+  // Pulihkan draft saat modal diskon dibuka, tanpa setState di dalam effect
+  const [prevVdModalId, setPrevVdModalId] = useState<string | null>(null);
+  if (prevVdModalId !== vendorDiscountModalId) {
+    setPrevVdModalId(vendorDiscountModalId);
+    if (vendorDiscountModalId) {
+      const d = loadVdDraft();
+      if (d) {
+        setVdForm({ pct: d.pct, cash: d.cash, dpPct: d.dpPct, dpCash: d.dpCash, ppnPct: d.ppnPct });
+        setVdFormType(d.vdFormType);
+        setDpFormType(d.dpFormType);
+      }
+    }
+  }
+
+  // Simpan draft otomatis setiap isian diskon berubah.
+  useEffect(() => {
+    if (!vendorDiscountModalId) return;
+    saveVdDraft({ ...vdForm, vdFormType, dpFormType });
+  }, [vendorDiscountModalId, vdForm, vdFormType, dpFormType, saveVdDraft]);
+
   const saveVd = useSaveVendorDiscount();
   const deleteVd = useDeleteVendorDiscount();
 
@@ -230,6 +317,7 @@ export default function NeracaDetail() {
     };
 
     await saveVd.mutateAsync(payload);
+    clearVdDraft();
     setVendorDiscountModalId(null);
   };
 
@@ -254,10 +342,36 @@ export default function NeracaDetail() {
     }
   };
 
-  const { register, handleSubmit, reset, control, formState: { errors } } = useForm<NeracaItem>();
+  const { register, handleSubmit, reset, control, watch, formState: { errors } } = useForm<NeracaItem>();
+
+  // Draft lokal form Tambah Item (anti-putus koneksi) — hanya mode buat baru, per neraca.
+  const { load: loadItemDraft, save: saveItemDraft, clear: clearItemDraft, savedAt: itemSavedAt, restored: itemRestored } =
+    useFormDraft<NeracaItemDraft>(`neraca-item-new:${neracaId}`, { enabled: isModalOpen && !editingItemId });
+
+  // Simpan draft otomatis setiap isian form item berubah (mode tambah).
+  useEffect(() => {
+    if (!isModalOpen || editingItemId) return;
+    // oxlint-disable-next-line react/incompatible-library
+    const sub = watch((values) => {
+      saveItemDraft({
+        vendor_id: values.vendor_id ?? '',
+        category_vk: values.category_vk ?? '',
+        category_kc: values.category_kc ?? '',
+        item_customer: values.item_customer ?? '',
+        item_vendor: values.item_vendor ?? '',
+        difficulty: values.difficulty ?? '',
+        dt_kc: values.dt_kc ?? '',
+        dt_vk: values.dt_vk ?? '',
+        qty: typeof values.qty === 'number' ? values.qty : 0,
+        harga_beli: typeof values.harga_beli === 'number' ? values.harga_beli : 0,
+        berat: typeof values.berat === 'number' ? values.berat : 0,
+      });
+    });
+    return () => sub.unsubscribe();
+  }, [isModalOpen, editingItemId, watch, saveItemDraft]);
 
   const openCreate = () => {
-    reset({});
+    reset(loadItemDraft() ?? {});
     setEditingItemId(null);
     setIsModalOpen(true);
   };
@@ -281,7 +395,7 @@ export default function NeracaDetail() {
       created_date: editingItemId ? data.created_date : new Date().toISOString().split('T')[0],
       updated_date: new Date().toISOString().split('T')[0]
     };
-    saveItem.mutate(payload, { onSuccess: () => setIsModalOpen(false) });
+    saveItem.mutate(payload, { onSuccess: () => { setIsModalOpen(false); if (!editingItemId) clearItemDraft(); } });
   };
 
   const calculatedItems = useMemo(() => {
@@ -439,6 +553,7 @@ export default function NeracaDetail() {
             </div>
 
             {/* Save settings */}
+            {!isLocked && <DraftIndicator savedAt={detailSavedAt} restored={detailRestored} onClear={clearDetailDraft} />}
             <Button onClick={saveDetailHandler} loading={saveDetail.isPending} disabled={isLocked || !detailDirty} className="w-full" variant={detailDirty ? 'primary' : 'secondary'}>
               <Save className="w-4 h-4" /> Simpan Pengaturan
             </Button>
@@ -648,6 +763,7 @@ export default function NeracaDetail() {
       {/* Modal Form - Add/Edit Item */}
       <Modal size="lg" isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingItemId ? 'Edit Item' : 'Tambah Item'}>
         <form onSubmit={handleSubmit(onSubmitItem)} className="space-y-4">
+          {!editingItemId && <DraftIndicator savedAt={itemSavedAt} restored={itemRestored} onClear={clearItemDraft} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Pilih Vendor" required error={errors.vendor_id?.message}>
               <Controller
@@ -854,6 +970,7 @@ export default function NeracaDetail() {
 
           return (
             <div className="space-y-6">
+              <DraftIndicator savedAt={vdSavedAt} restored={vdRestored} onClear={clearVdDraft} />
               <div className="bg-white border border-gray-100 rounded-lg shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-gray-100 text-sm">

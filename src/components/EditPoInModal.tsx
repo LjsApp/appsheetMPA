@@ -1,9 +1,19 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { Upload, X, FileText } from 'lucide-react';
 import Modal from '@/components/Modal';
 import { Button } from '@/components/ui';
+import DraftIndicator from '@/components/DraftIndicator';
+import { useFormDraft } from '@/hooks/useFormDraft';
 import { useNeracaQuotations, useSavePoIn, useUploadFile, usePurchaseOrders, useInquiries } from '@/hooks/useData';
 import type { POIn } from '@/types';
+
+interface PoInEditDraft {
+  selectedQtId: string;
+  poInNumber: string;
+  judul: string;
+  tanggal: string;
+  tanggalBatas: string;
+}
 
 interface EditPoInModalProps {
   isOpen: boolean;
@@ -52,6 +62,16 @@ export default function EditPoInModal({ isOpen, onClose, onSuccess, poIn, usedQu
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Draft autosave (anti putus koneksi) — per dokumen PO In.
+  const draftKey = poIn && isOpen ? `po-in-edit:${poIn.id}` : null;
+  const { load: loadDraft, save: saveDraft, clear: clearDraft, savedAt, restored } =
+    useFormDraft<PoInEditDraft>(draftKey, { enabled: isOpen });
+
+  useEffect(() => {
+    if (!isOpen || !poIn) return;
+    saveDraft({ selectedQtId, poInNumber, judul, tanggal, tanggalBatas });
+  }, [isOpen, poIn, saveDraft, selectedQtId, poInNumber, judul, tanggal, tanggalBatas]);
+
   const selectedQt = useMemo(() => quotations.find(q => q.id === selectedQtId), [quotations, selectedQtId]);
 
   // Sinkronisasi data form saat modal dibuka atau saat quotation terpilih berubah.
@@ -77,6 +97,15 @@ export default function EditPoInModal({ isOpen, onClose, onSuccess, poIn, usedQu
       setTanggalBatas(poIn.tanggal_batas ? String(poIn.tanggal_batas).split('T')[0] : '');
       setExistingDocs(parseDocs(poIn.dokumen));
       setNewFiles([]);
+      // Pulihkan draft isian yang belum tersimpan (bila ada).
+      const d = loadDraft();
+      if (d) {
+        if (d.selectedQtId) setSelectedQtId(d.selectedQtId);
+        setPoInNumber(d.poInNumber ?? poIn.po_in_number ?? '');
+        setJudul(d.judul ?? poIn.judul ?? '');
+        if (d.tanggal) setTanggal(d.tanggal);
+        setTanggalBatas(d.tanggalBatas ?? '');
+      }
     } else if (qtChanged) {
       setPrevQtId(selectedQtId);
       if (selectedQtId === poIn.quotation_id) {
@@ -164,6 +193,7 @@ export default function EditPoInModal({ isOpen, onClose, onSuccess, poIn, usedQu
         updated_date: new Date().toISOString(),
       });
 
+      clearDraft();
       if (onSuccess) onSuccess();
       handleClose();
     } catch (e: any) {
@@ -183,6 +213,8 @@ export default function EditPoInModal({ isOpen, onClose, onSuccess, poIn, usedQu
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Edit PO In" size="lg">
       <div className="space-y-4">
+
+        <DraftIndicator savedAt={savedAt} restored={restored} onClear={clearDraft} />
 
         {/* Pilih Quotation */}
         <div>

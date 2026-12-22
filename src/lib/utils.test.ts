@@ -5,6 +5,7 @@ import {
   toIndonesianPhoneStorage,
   toWhatsAppDigits,
   isValidIndonesianPhone,
+  isValidEmail,
   getDriveImageUrl,
   formatCurrency,
   formatDate,
@@ -53,6 +54,16 @@ describe('isValidIndonesianPhone', () => {
   });
   it('false untuk nomor tidak valid', () => {
     expect(isValidIndonesianPhone('12345')).toBe(false);
+  });
+});
+
+describe('isValidEmail', () => {
+  it('true untuk email valid', () => {
+    expect(isValidEmail('nama@perusahaan.com')).toBe(true);
+  });
+  it('false untuk email tanpa @ / domain', () => {
+    expect(isValidEmail('yunila123')).toBe(false);
+    expect(isValidEmail('nama@perusahaan')).toBe(false);
   });
 });
 

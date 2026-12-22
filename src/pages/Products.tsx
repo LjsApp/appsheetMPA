@@ -15,6 +15,8 @@ import {
 } from '@/hooks/useData';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { calcBaseHargaJual } from '@/lib/neracaUtils';
+import OfflineState from '@/components/OfflineState';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { NeracaItem, NeracaDetail, NeracaQuotation, POIn } from '@/types';
 
 interface ProductHistoryRow {
@@ -43,13 +45,17 @@ export default function Products() {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [selectedRow, setSelectedRow] = useState<ProductHistoryRow | null>(null);
 
-  const { data: allItems = [], isLoading: loadingItems } = useAllNeracaItems();
-  const { data: allDetails = [], isLoading: loadingDetails } = useAllNeracaDetails();
-  const { data: quotations = [], isLoading: loadingQt } = useNeracaQuotations();
-  const { data: poIns = [], isLoading: loadingPoi } = usePoIns();
+  const { data: allItems = [], isLoading: loadingItems, refetch: refetchItems } = useAllNeracaItems();
+  const { data: allDetails = [], isLoading: loadingDetails, refetch: refetchDetails } = useAllNeracaDetails();
+  const { data: quotations = [], isLoading: loadingQt, refetch: refetchQt } = useNeracaQuotations();
+  const { data: poIns = [], isLoading: loadingPoi, refetch: refetchPoi } = usePoIns();
   const { data: vendors = [] } = useVendors();
 
   const isLoading = loadingItems || loadingDetails || loadingQt || loadingPoi;
+
+  const online = useOnlineStatus();
+
+  const refetchAll = () => { void refetchItems(); void refetchDetails(); void refetchQt(); void refetchPoi(); };
 
   // Build product groups with history
   const productGroups = useMemo((): ProductGroup[] => {
@@ -152,9 +158,13 @@ export default function Products() {
       </div>
 
       {isLoading ? (
-        <div className="flex h-48 items-center justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
-        </div>
+        online ? (
+          <div className="flex h-48 items-center justify-center">
+            <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
+          </div>
+        ) : (
+          <OfflineState onRetry={refetchAll} />
+        )
       ) : filtered.length === 0 ? (
         <div className="flex h-48 flex-col items-center justify-center gap-2 text-gray-400">
           <Package className="w-10 h-10" />

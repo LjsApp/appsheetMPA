@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileCheck2, Loader2, Trash2, Plus, X, Printer, ShoppingCart, Edit2, Search, Calendar, MessageCircle, Upload, FileText } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
@@ -14,10 +14,28 @@ import { generateAndUploadPdf } from '@/lib/pdfGenerator';
 import { calculateNeracaGrandTotal } from '@/lib/neracaUtils';
 import { formatDate, formatCurrency, generateId } from '@/lib/utils';
 import DeleteConfirmModal from '@/components/DeleteConfirmModal';
+import DraftIndicator from '@/components/DraftIndicator';
+import OfflineState from '@/components/OfflineState';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useAuthStore } from '@/store/authStore';
 import TableToolbar from '@/components/TableToolbar';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { toast } from '@/store/toastStore';
+
+interface QtNewDraft {
+  selectedNeracaIds: string[];
+  modalSearch: string;
+  modalTab: 'all' | 'week' | 'today';
+}
+
+interface QtEditDraft {
+  editQtNumber: string;
+  editQtDate: string;
+  editQtSubject: string;
+  editQtRef: string;
+  editQtRefDate: string;
+}
 
 // Helper component to render a single neraca row in the modal
 function NeracaSelectionRow({ 
@@ -88,12 +106,13 @@ function isToday(dateStr: string): boolean {
 }
 
 export default function Quotations() {
+  const online = useOnlineStatus();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const debouncedSearch = useDebouncedValue(search, 300);
-  const { data: quotationsData, isLoading } = useNeracaQuotationsPaged({
+  const { data: quotationsData, isLoading, refetch } = useNeracaQuotationsPaged({
     search: debouncedSearch || undefined,
     limit: rowsPerPage,
     offset: (currentPage - 1) * rowsPerPage,
@@ -135,6 +154,51 @@ export default function Quotations() {
   const [editQtDocs, setEditQtDocs] = useState<{name: string, url: string}[]>([]);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+
+  // Draft autosave (anti putus koneksi) — form tambah & edit Quotation.
+  const { load: loadQtNewDraft, save: saveQtNewDraft, clear: clearQtNewDraft, savedAt: qtNewSavedAt, restored: qtNewRestored } =
+    useFormDraft<QtNewDraft>('quotation-new', { enabled: showAddModal });
+  const qtEditDraftKey = editModal.isOpen && editModal.quotation ? `quotation-edit:${editModal.quotation.id}` : null;
+  const { load: loadQtEditDraft, save: saveQtEditDraft, clear: clearQtEditDraft, savedAt: qtEditSavedAt, restored: qtEditRestored } =
+    useFormDraft<QtEditDraft>(qtEditDraftKey, { enabled: editModal.isOpen });
+
+  const [prevShowAddModal, setPrevShowAddModal] = useState(false);
+  if (prevShowAddModal !== showAddModal) {
+    setPrevShowAddModal(showAddModal);
+    if (showAddModal) {
+      const d = loadQtNewDraft();
+      if (d) {
+        setSelectedNeracaIds(new Set(d.selectedNeracaIds ?? []));
+        setModalSearch(d.modalSearch ?? '');
+        setModalTab(d.modalTab ?? 'all');
+      }
+    }
+  }
+
+  const [prevEditOpen, setPrevEditOpen] = useState(false);
+  if (prevEditOpen !== editModal.isOpen) {
+    setPrevEditOpen(editModal.isOpen);
+    if (editModal.isOpen) {
+      const d = loadQtEditDraft();
+      if (d) {
+        setEditQtNumber(d.editQtNumber ?? '');
+        setEditQtDate(d.editQtDate ?? '');
+        setEditQtSubject(d.editQtSubject ?? '');
+        setEditQtRef(d.editQtRef ?? '');
+        setEditQtRefDate(d.editQtRefDate ?? '');
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!showAddModal) return;
+    saveQtNewDraft({ selectedNeracaIds: Array.from(selectedNeracaIds), modalSearch, modalTab });
+  }, [showAddModal, saveQtNewDraft, selectedNeracaIds, modalSearch, modalTab]);
+
+  useEffect(() => {
+    if (!editModal.isOpen) return;
+    saveQtEditDraft({ editQtNumber, editQtDate, editQtSubject, editQtRef, editQtRefDate });
+  }, [editModal.isOpen, saveQtEditDraft, editQtNumber, editQtDate, editQtSubject, editQtRef, editQtRefDate]);
 
   const saveInquiry = useSaveInquiry();
   const uploadFile = useUploadFile();
@@ -213,6 +277,7 @@ export default function Quotations() {
           saveQuotation.mutate({ ...payload, dokumen: pdfUrl });
         }).catch(e => console.warn('PDF generation failed (non-critical):', e));
       }
+      clearQtNewDraft();
       setShowAddModal(false);
       setSelectedNeracaIds(new Set());
       setModalSearch('');
@@ -308,6 +373,7 @@ export default function Quotations() {
         saveQuotation.mutate({ ...qtData, quotation_number: editQtNumber, dokumen: pdfUrl });
       }).catch(e => console.warn('PDF generation failed (non-critical):', e));
       
+      clearQtEditDraft();
       setEditModal({ isOpen: false, quotation: null });
       toast.success('Quotation berhasil diperbarui');
     } catch (e: any) {
@@ -383,7 +449,7 @@ export default function Quotations() {
         title="Customer Quotations"
         subtitle={`${totalQuotations} quotation`}
         action={
-          <Button variant="primary" onClick={() => setShowAddModal(true)}>
+          <Button variant="primary" requiresConnection onClick={() => setShowAddModal(true)}>
             <Plus className="w-4 h-4" />
             Tambah Quotation
           </Button>
@@ -414,7 +480,11 @@ export default function Quotations() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {isLoading ? (
-                <tr><td colSpan={7} className="p-8 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></td></tr>
+                online ? (
+                  <tr><td colSpan={7} className="p-8 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></td></tr>
+                ) : (
+                  <tr><td colSpan={7}><OfflineState onRetry={refetch} /></td></tr>
+                )
               ) : quotations.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-12 text-center">
@@ -643,6 +713,7 @@ export default function Quotations() {
               </button>
             </div>
             <div className="p-4 sm:p-6 overflow-y-auto">
+              <DraftIndicator savedAt={qtEditSavedAt} restored={qtEditRestored} onClear={clearQtEditDraft} />
               <div className="bg-gray-50 border border-gray-100 rounded-lg px-4 py-2 text-sm text-gray-600 mb-4">
                 Customer: <span className="font-semibold text-gray-800">{editModal.quotation.customer_name}</span>
               </div>
@@ -786,7 +857,7 @@ export default function Quotations() {
             </div>
             <div className="flex justify-end gap-2 px-4 sm:px-6 pb-4 sm:pb-6 pt-3 border-t border-gray-100 shrink-0">
               <Button variant="secondary" onClick={() => setEditModal({ isOpen: false, quotation: null })}>Batal</Button>
-              <Button onClick={handleSaveEdit} loading={isSavingEdit}>Simpan</Button>
+              <Button requiresConnection onClick={handleSaveEdit} loading={isSavingEdit}>Simpan</Button>
             </div>
           </div>
         </div>
@@ -803,6 +874,7 @@ export default function Quotations() {
 
             {/* Search + Tabs */}
             <div className="px-4 sm:px-5 pt-4 pb-0 shrink-0 space-y-3">
+              <DraftIndicator savedAt={qtNewSavedAt} restored={qtNewRestored} onClear={clearQtNewDraft} />
               {/* Search */}
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -882,7 +954,7 @@ export default function Quotations() {
               <span className="text-sm font-medium text-gray-600">{selectedNeracaIds.size} neraca dipilih</span>
               <div className="flex gap-3">
                 <Button variant="secondary" onClick={() => { setShowAddModal(false); setSelectedNeracaIds(new Set()); setModalSearch(''); setModalTab('all'); }}>Batal</Button>
-                <Button onClick={handleAddQuotation} loading={isCreatingQt} disabled={selectedNeracaIds.size === 0}>
+                <Button requiresConnection onClick={handleAddQuotation} loading={isCreatingQt} disabled={selectedNeracaIds.size === 0}>
                   Buat Quotation
                 </Button>
               </div>

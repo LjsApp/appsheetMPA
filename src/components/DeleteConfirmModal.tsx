@@ -33,7 +33,7 @@ export default function DeleteConfirmModal({
           <Button variant="secondary" onClick={onClose} disabled={isLoading}>
             Batal
           </Button>
-          <Button variant="danger" onClick={onConfirm} loading={isLoading}>
+          <Button variant="danger" onClick={onConfirm} loading={isLoading} requiresConnection>
             {confirmText}
           </Button>
         </div>

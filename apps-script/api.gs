@@ -135,6 +135,26 @@ function requirePermission_(permission) {
   }
 }
 
+// Izin untuk aksi TULIS (save/delete) sebuah modul.
+// Aksi diizinkan bila user memiliki SALAH SATU izin pada `permissions` — daftar
+// ini mencerminkan alur lintas-modul yang sah (mis. update status Inquiry dari
+// halaman PO In, atau simpan customer dari Detail Neraca). Bila `verifierDocType`
+// diisi, user yang terdaftar sebagai verifier dokumen tsb (mis. dari halaman
+// Verifikasi) juga diizinkan meski tidak punya izin halaman modul.
+function requireWriteAccess_(permissions, verifierDocType) {
+  var auth = getCurrentAuth_();
+  if (!auth) throw appError_('Sesi tidak valid. Silakan login kembali.');
+  if (auth.is_super_admin) return;
+  if (verifierDocType && isCurrentUserVerifier_(verifierDocType)) return;
+  var perms = [];
+  try { perms = JSON.parse(auth.role && auth.role.permissions ? auth.role.permissions : '[]'); } catch (e) {}
+  if (!Array.isArray(perms)) perms = [];
+  for (var i = 0; i < permissions.length; i++) {
+    if (perms.indexOf(permissions[i]) !== -1) return;
+  }
+  throw appError_('Anda tidak memiliki izin untuk tindakan ini.');
+}
+
 function requireSuperAdmin_() {
   var auth = getCurrentAuth_();
   if (!auth) throw appError_('Sesi tidak valid. Silakan login kembali.');
@@ -401,6 +421,56 @@ function logAudit_(action, target, detail, userOverride) {
   }
 }
 
+// ==================== Error log ====================
+// Error tak terduga dicatat ke sheet 'error_logs' agar dapat dipantau tanpa
+// membuka panel Executions GAS. Tidak boleh menggagalkan respons ke klien.
+var ERROR_LOG_MAX_ROWS_ = 2000;
+var ERROR_LOG_TRIM_BATCH_ = 200;
+
+function trimErrorLog_() {
+  try {
+    var sheet = getSheet('error_logs');
+    var lastRow = sheet.getLastRow();
+    if (lastRow > ERROR_LOG_MAX_ROWS_ + ERROR_LOG_TRIM_BATCH_) {
+      sheet.deleteRows(2, lastRow - ERROR_LOG_MAX_ROWS_); // buang baris paling lama
+      clearCache('error_logs');
+    }
+  } catch (e) {}
+}
+
+function logServerError_(action, detail) {
+  try {
+    var auth = getCurrentAuth_();
+    var u = auth && auth.user ? auth.user : null;
+    addRecord('error_logs', {
+      id: 'ERR-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      timestamp: new Date().toISOString(),
+      action: action || '',
+      user_id: u ? u.id : '',
+      user_email: u ? (u.email || '') : '',
+      message: detail ? String(detail).replace(/\s+/g, ' ').substring(0, 900) : ''
+    });
+    trimErrorLog_();
+  } catch (e) {
+    try { Logger.log('logServerError_ error: ' + e); } catch (e2) {}
+  }
+}
+
+// Migrasi proaktif: password yang masih tersimpan sebagai plaintext (data lama)
+// diubah ke hash begitu daftar pegawai dibuka — tanpa menunggu login pengguna.
+function migrateLegacyPasswords_(users) {
+  users.forEach(function (u) {
+    if (!u || !u.password || isPasswordHashed_(u.password)) return;
+    try {
+      var newHash = createPasswordHash_(u.password);
+      updateRecord('users', 'id', Object.assign({}, u, { password: newHash }));
+      u.password = newHash;
+    } catch (e) {
+      try { Logger.log('Migrasi plaintext password gagal (' + (u.email || u.id) + '): ' + e); } catch (e2) {}
+    }
+  });
+}
+
 function routeRequest(action, method, body, params) {
   switch (action) {
     // Setup & Init
@@ -410,7 +480,9 @@ function routeRequest(action, method, body, params) {
       });
       // Anggap sistem sudah di-setup jika ada minimal 1 user valid
       var isSetupComplete = users.length > 0;
-      return { isSetupComplete: isSetupComplete };
+      // Penanda versi backend (publik) untuk memverifikasi bahwa deployment
+      // yang dipakai aplikasi sudah berisi kode terbaru.
+      return { isSetupComplete: isSetupComplete, backendVersion: '2026-12-23-rbac1' };
     }
     case 'setupSystem': {
       var users = getRecords('users').filter(function(u) {
@@ -634,7 +706,11 @@ function routeRequest(action, method, body, params) {
           var newHash = createPasswordHash_(password);
           updateRecord('users', 'id', Object.assign({}, user, { password: newHash }));
           user.password = newHash; // supaya penanda token memakai hash terbaru
-        } catch (migErr) {}
+        } catch (migErr) {
+          // Jangan telan diam-diam: kegagalan migrasi hash harus terlihat di log
+          // (inilah yang sebelumnya menyembunyikan bug hashing berhari-hari).
+          try { Logger.log('Migrasi hash password gagal (' + user.email + '): ' + migErr); } catch (e2) {}
+        }
       }
       // Get role to determine is_super_admin & role status
       var roles = getRecords('roles');
@@ -667,7 +743,10 @@ function routeRequest(action, method, body, params) {
       ensureSheetColumn_('users', 'position', '');
       ensureSheetColumn_('users', 'phone', '');
       ensureSheetColumn_('users', 'session_version', 0);
-      return getRecords('users').map(function(u) {
+      var allUsers = getRecords('users');
+      // Ubah password lama yang masih plaintext menjadi hash (sekali saja per user).
+      migrateLegacyPasswords_(allUsers);
+      return allUsers.map(function(u) {
         // Jangan kirim password ke klien
         var safe = Object.assign({}, u);
         delete safe.password;
@@ -805,60 +884,70 @@ function routeRequest(action, method, body, params) {
     case 'getCustomers':
       return getRecords('customers').map(function(r) { if (!r.status) r.status = 'Active'; return r; });
     case 'saveCustomer':
+      requireWriteAccess_(['/customers', '/neraca']);
       if (body.id) {
         try { return updateRecord('customers', 'id', body); }
         catch (e) { return addRecord('customers', body); }
       }
       return addRecord('customers', body);
     case 'deleteCustomer':
+      requireWriteAccess_(['/customers']);
       return deleteRecord('customers', 'id', body.id);
 
     // PICs
     case 'getPics':
       return getRecords('pics').map(function(r) { if (!r.status) r.status = 'Active'; return r; });
     case 'savePic':
+      requireWriteAccess_(['/customers']);
       if (body.id) {
         try { return updateRecord('pics', 'id', body); }
         catch (e) { return addRecord('pics', body); }
       }
       return addRecord('pics', body);
     case 'deletePic':
+      requireWriteAccess_(['/customers']);
       return deleteRecord('pics', 'id', body.id);
 
     // Vendors
     case 'getVendors':
       return getRecords('vendors').map(function(r) { if (!r.status) r.status = 'Active'; return r; });
     case 'saveVendor':
+      requireWriteAccess_(['/vendors']);
       if (body.id) {
         try { return updateRecord('vendors', 'id', body); }
         catch (e) { return addRecord('vendors', body); }
       }
       return addRecord('vendors', body);
     case 'deleteVendor':
+      requireWriteAccess_(['/vendors']);
       return deleteRecord('vendors', 'id', body.id);
 
     // PIC Vendors
     case 'getPicVendors':
       return getRecords('pic_vendors').map(function(r) { if (!r.status) r.status = 'Active'; return r; });
     case 'savePicVendor':
+      requireWriteAccess_(['/vendors']);
       if (body.id) {
         try { return updateRecord('pic_vendors', 'id', body); }
         catch (e) { return addRecord('pic_vendors', body); }
       }
       return addRecord('pic_vendors', body);
     case 'deletePicVendor':
+      requireWriteAccess_(['/vendors']);
       return deleteRecord('pic_vendors', 'id', body.id);
 
     // Products
     case 'getProducts':
       return getRecords('products');
     case 'saveProduct':
+      requireWriteAccess_(['/products']);
       if (body.id) {
         try { return updateRecord('products', 'id', body); }
         catch (e) { return addRecord('products', body); }
       }
       return addRecord('products', body);
     case 'deleteProduct':
+      requireWriteAccess_(['/products']);
       return deleteRecord('products', 'id', body.id);
 
     // Inquiries
@@ -868,12 +957,16 @@ function routeRequest(action, method, body, params) {
         filters: ['status']
       });
     case 'saveInquiry':
+      // Alur lintas-modul: status Inquiry diperbarui dari PO In, Quotation, & Invoice.
+      requireWriteAccess_(['/inquiries', '/po-in', '/quotations', '/invoices']);
       if (body.id) {
         try { return updateRecord('inquiries', 'id', body); }
         catch (e) { return addRecord('inquiries', body); }
       }
       return addRecord('inquiries', body);
     case 'deleteInquiry': {
+      // Inquiry juga dapat dihapus dari halaman Neraca.
+      requireWriteAccess_(['/inquiries', '/neraca']);
       // Trash linked Drive files before deleting the record
       try {
         var inquiryRecords = getRecords('inquiries');
@@ -921,24 +1014,29 @@ function routeRequest(action, method, body, params) {
       });
     }
     case 'saveInvoice':
+      // Verifier invoice boleh menyimpan dari halaman Verifikasi.
+      requireWriteAccess_(['/invoices'], 'invoice');
       if (body.id) {
         try { return updateRecord('invoices', 'id', body); }
         catch (e) { return addRecord('invoices', body); }
       }
       return addRecord('invoices', body);
     case 'deleteInvoice':
+      requireWriteAccess_(['/invoices']);
       return deleteRecord('invoices', 'id', body.id);
 
     // Neracas
     case 'getNeracas':
       return paginate_(filterRowsByOwner_(getRecords('neracas')), params, body);
     case 'saveNeraca':
+      requireWriteAccess_(['/neraca']);
       if (body.id) {
         try { return updateRecord('neracas', 'id', body); }
         catch (e) { return addRecord('neracas', body); }
       }
       return addRecord('neracas', body);
     case 'duplicateNeraca': {
+      requireWriteAccess_(['/neraca']);
       var sourceId = body.source_neraca_id;
       if (!sourceId) throw appError_('Missing source_neraca_id');
       
@@ -1003,6 +1101,7 @@ function routeRequest(action, method, body, params) {
       return newNeraca;
     }
     case 'deleteNeraca': {
+      requireWriteAccess_(['/neraca']);
       var neracaId = body.id;
       // Cascading delete — remove all related records first
       try {
@@ -1046,6 +1145,7 @@ function routeRequest(action, method, body, params) {
       return found || null;
     }
     case 'saveNeracaDetail':
+      requireWriteAccess_(['/neraca']);
       if (body.id) {
         try { return updateRecord('neraca_details', 'id', body); }
         catch (e) { return addRecord('neraca_details', body); }
@@ -1059,12 +1159,14 @@ function routeRequest(action, method, body, params) {
       return nid ? all.filter(r => r.neraca_id === nid) : all;
     }
     case 'saveNeracaItem':
+      requireWriteAccess_(['/neraca']);
       if (body.id) {
         try { return updateRecord('neraca_items', 'id', body); }
         catch (e) { return addRecord('neraca_items', body); }
       }
       return addRecord('neraca_items', body);
     case 'deleteNeracaItem':
+      requireWriteAccess_(['/neraca']);
       return deleteRecord('neraca_items', 'id', body.id);
 
     // Neraca Vendor Discounts
@@ -1076,12 +1178,14 @@ function routeRequest(action, method, body, params) {
       } catch(e) { return []; }
     }
     case 'saveVendorDiscount':
+      requireWriteAccess_(['/neraca']);
       if (body.id) {
         try { return updateRecord('neraca_vendor_discounts', 'id', body); }
         catch (e) { return addRecord('neraca_vendor_discounts', body); }
       }
       return addRecord('neraca_vendor_discounts', body);
     case 'deleteVendorDiscount':
+      requireWriteAccess_(['/neraca']);
       return deleteRecord('neraca_vendor_discounts', 'id', body.id);
 
     // Neraca Quotations
@@ -1119,12 +1223,14 @@ function routeRequest(action, method, body, params) {
       } catch(e) { return []; }
     }
     case 'saveNeracaQuotation':
+      requireWriteAccess_(['/quotations']);
       if (body.id) {
         try { return updateRecord('neraca_quotations', 'id', body); }
         catch (e) { return addRecord('neraca_quotations', body); }
       }
       return addRecord('neraca_quotations', body);
     case 'deleteNeracaQuotation': {
+      requireWriteAccess_(['/quotations']);
       var qtId = body.id;
       // Cascading delete - remove all POs linked to this quotation
       try {
@@ -1206,12 +1312,15 @@ function routeRequest(action, method, body, params) {
       });
     }
     case 'savePurchaseOrder':
+      // Verifier PO boleh menyimpan dari halaman Verifikasi.
+      requireWriteAccess_(['/po'], 'po_out');
       if (body.id) {
         try { return updateRecord('po_out', 'id', body); }
         catch (e) { return addRecord('po_out', body); }
       }
       return addRecord('po_out', body);
     case 'deletePurchaseOrder':
+      requireWriteAccess_(['/po']);
       return deleteRecord('po_out', 'id', body.id);
 
     case 'getNextPoNumber': {
@@ -1244,12 +1353,15 @@ function routeRequest(action, method, body, params) {
         filters: []
       });
     case 'savePoIn':
+      // PO In juga dibuat dari halaman PO Out (GeneratePoModal).
+      requireWriteAccess_(['/po-in', '/po']);
       if (body.id) {
         try { return updateRecord('po_in', 'id', body); }
         catch (e) { return addRecord('po_in', body); }
       }
       return addRecord('po_in', body);
     case 'deletePoIn': {
+      requireWriteAccess_(['/po-in']);
       var poInId = body.id;
       try {
         var poIns = getRecords('po_in');
@@ -1285,12 +1397,14 @@ function routeRequest(action, method, body, params) {
       });
     }
     case 'saveSuratJalan':
+      requireWriteAccess_(['/surat-jalan']);
       if (body.id) {
         try { return updateRecord('surat_jalan', 'id', body); }
         catch (e) { return addRecord('surat_jalan', body); }
       }
       return addRecord('surat_jalan', body);
     case 'deleteSuratJalan':
+      requireWriteAccess_(['/surat-jalan']);
       return deleteRecord('surat_jalan', 'id', body.id);
     
     case 'getNextSuratJalanNumber': {
@@ -1641,6 +1755,7 @@ function routeRequest(action, method, body, params) {
       }
     }
     case 'saveCompany': {
+      requireWriteAccess_(['/settings/company']);
       var companyPayload = Object.assign({}, body);
       delete companyPayload.leader_name;
       delete companyPayload.admin_position;
@@ -1759,12 +1874,15 @@ function routeRequest(action, method, body, params) {
         });
       } catch(e) { return []; }
     case 'saveInternalLetter':
+      // Verifier Internal Letter boleh menyimpan dari halaman Verifikasi.
+      requireWriteAccess_(['/internal-letters'], 'internal_letter');
       if (body.id) {
         try { return updateRecord('internal_letters', 'id', body); }
         catch (e) { return addRecord('internal_letters', body); }
       }
       return addRecord('internal_letters', body);
     case 'deleteInternalLetter':
+      requireWriteAccess_(['/internal-letters']);
       return deleteRecord('internal_letters', 'id', body.id);
 
     case 'getNextInternalLetterNumber': {
@@ -1835,49 +1953,69 @@ function routeRequest(action, method, body, params) {
     case 'getBelanjaDapurIn':
       return getRecords('belanja_dapur_in');
     case 'saveBelanjaDapurIn':
+      requireWriteAccess_(['/belanja-dapur']);
       if (body.id) {
         try { return updateRecord('belanja_dapur_in', 'id', body); }
         catch (e) { return addRecord('belanja_dapur_in', body); }
       }
       return addRecord('belanja_dapur_in', body);
     case 'deleteBelanjaDapurIn':
+      requireWriteAccess_(['/belanja-dapur']);
       return deleteRecord('belanja_dapur_in', 'id', body.id);
 
     // Belanja Dapur Out (Pengeluaran)
     case 'getBelanjaDapurOut':
       return getRecords('belanja_dapur_out');
     case 'saveBelanjaDapurOut':
+      requireWriteAccess_(['/belanja-dapur']);
       if (body.id) {
         try { return updateRecord('belanja_dapur_out', 'id', body); }
         catch (e) { return addRecord('belanja_dapur_out', body); }
       }
       return addRecord('belanja_dapur_out', body);
     case 'deleteBelanjaDapurOut':
+      requireWriteAccess_(['/belanja-dapur']);
       return deleteRecord('belanja_dapur_out', 'id', body.id);
 
     // Belanja Proyek In (Pemasukan)
     case 'getBelanjaProyekIn':
       return getRecords('belanja_proyek_in');
     case 'saveBelanjaProyekIn':
+      requireWriteAccess_(['/belanja-proyek']);
       if (body.id) {
         try { return updateRecord('belanja_proyek_in', 'id', body); }
         catch (e) { return addRecord('belanja_proyek_in', body); }
       }
       return addRecord('belanja_proyek_in', body);
     case 'deleteBelanjaProyekIn':
+      requireWriteAccess_(['/belanja-proyek']);
       return deleteRecord('belanja_proyek_in', 'id', body.id);
 
     // Belanja Proyek Out (Pengeluaran)
     case 'getBelanjaProyekOut':
       return getRecords('belanja_proyek_out');
     case 'saveBelanjaProyekOut':
+      requireWriteAccess_(['/belanja-proyek']);
       if (body.id) {
         try { return updateRecord('belanja_proyek_out', 'id', body); }
         catch (e) { return addRecord('belanja_proyek_out', body); }
       }
       return addRecord('belanja_proyek_out', body);
     case 'deleteBelanjaProyekOut':
+      requireWriteAccess_(['/belanja-proyek']);
       return deleteRecord('belanja_proyek_out', 'id', body.id);
+
+    // Lapor error sisi klien (dari React ErrorBoundary) ke sheet 'error_logs'.
+    // Tidak memerlukan izin khusus — semua user yang login boleh melapor.
+    case 'logClientError': {
+      try {
+        var clientDetail = String(body.message || '') +
+          (body.url ? (' @ ' + String(body.url)) : '') +
+          (body.stack ? ('\n' + String(body.stack)) : '');
+        logServerError_('client', clientDetail);
+      } catch (e) {}
+      return { success: true };
+    }
 
     default:
       throw appError_("Action not found: " + action);

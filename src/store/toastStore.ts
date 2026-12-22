@@ -15,9 +15,16 @@ interface ToastState {
   removeToast: (id: string) => void;
 }
 
-export const useToastStore = create<ToastState>((set) => ({
+export const useToastStore = create<ToastState>((set, get) => ({
   toasts: [],
   addToast: (toast) => {
+    // Anti-duplikat: bila toast dengan tipe & pesan sama masih tampil,
+    // jangan tumpuk — mis. saat beberapa request gagal offline bersamaan.
+    const duplicate = get().toasts.some(
+      (t) => t.type === toast.type && t.message === toast.message,
+    );
+    if (duplicate) return;
+
     const id = `toast-${Date.now()}-${Math.random()}`;
     set((state) => ({ toasts: [...state.toasts, { ...toast, id }] }));
     // Auto remove after duration

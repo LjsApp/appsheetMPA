@@ -5,6 +5,8 @@ import { Loader2, Plus, Pencil, Shield, X, CheckSquare, Square } from 'lucide-re
 import type { Role } from '@/types';
 import { toast } from '@/store/toastStore';
 import { generateId } from '@/lib/utils';
+import OfflineState from '@/components/OfflineState';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 const ALL_PAGES = [
   { label: 'Dashboard Umum', path: '/' },
@@ -35,8 +37,10 @@ const isRoleSuperAdmin = (role?: Partial<Role> | null) =>
   Boolean(role && (role.id === 'ROLE-SUPERADMIN' || isTruthyFlag(role.is_super_admin)));
 
 export default function Roles() {
-  const { data: roles = [], isLoading } = useRoles();
+  const { data: roles = [], isLoading, refetch } = useRoles();
   const saveRole = useSaveRole();
+
+  const online = useOnlineStatus();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<Partial<Role> | null>(null);
@@ -117,7 +121,7 @@ export default function Roles() {
         title="Manajemen Role & Hak Akses"
         subtitle={`${roles.length} role terdaftar`}
         action={
-          <Button onClick={openNew} className="gap-2">
+          <Button onClick={openNew} requiresConnection className="gap-2">
             <Plus className="w-4 h-4" />
             Tambah Role
           </Button>
@@ -126,9 +130,13 @@ export default function Roles() {
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         {isLoading ? (
-          <div className="flex h-32 items-center justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-          </div>
+          online ? (
+            <div className="flex h-32 items-center justify-center">
+              <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+            </div>
+          ) : (
+            <OfflineState onRetry={refetch} />
+          )
         ) : roles.length === 0 ? (
           <div className="flex h-32 items-center justify-center text-gray-500">
             Belum ada role
@@ -290,7 +298,7 @@ export default function Roles() {
             </div>
             <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setIsModalOpen(false)}>Batal</Button>
-              <Button onClick={handleSave} disabled={isSaving}>
+              <Button onClick={handleSave} requiresConnection disabled={isSaving}>
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null}
                 Simpan
               </Button>

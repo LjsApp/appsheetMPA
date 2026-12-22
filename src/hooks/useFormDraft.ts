@@ -65,6 +65,8 @@ export function useFormDraft<T>(key: string | null, options?: { enabled?: boolea
   const [restored, setRestored] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
+  // Isian terakhir yang belum sempat ditulis (masih menunggu debounce).
+  const pendingRef = useRef<{ key: string; values: T } | null>(null);
 
   const load = useCallback((): T | null => {
     if (!key) return null;
@@ -75,6 +77,7 @@ export function useFormDraft<T>(key: string | null, options?: { enabled?: boolea
 
   const save = useCallback((values: T) => {
     if (!key || !enabled) return;
+    pendingRef.current = { key, values };
     if (timerRef.current) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       try {
@@ -84,12 +87,15 @@ export function useFormDraft<T>(key: string | null, options?: { enabled?: boolea
         setSavedAt(now);
       } catch {
         /* kuota penuh / mode privat — abaikan */
+      } finally {
+        pendingRef.current = null;
       }
     }, DRAFT_DEBOUNCE_MS);
   }, [key, enabled]);
 
   const clear = useCallback(() => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
+    pendingRef.current = null;
     if (key) {
       try { localStorage.removeItem(DRAFT_PREFIX + key); } catch { /* ignore */ }
     }
@@ -97,7 +103,17 @@ export function useFormDraft<T>(key: string | null, options?: { enabled?: boolea
     setRestored(false);
   }, [key]);
 
-  useEffect(() => () => { if (timerRef.current) window.clearTimeout(timerRef.current); }, []);
+  // Saat komponen dilepas (modal ditutup / pindah halaman), tulis segera draft yang
+  // masih menunggu debounce supaya ketikan terakhir tidak hilang.
+  useEffect(() => () => {
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    const pending = pendingRef.current;
+    if (pending) {
+      try {
+        localStorage.setItem(DRAFT_PREFIX + pending.key, JSON.stringify({ values: pending.values, savedAt: Date.now() } as StoredDraft<T>));
+      } catch { /* ignore */ }
+    }
+  }, []);
 
   return { load, save, clear, savedAt, restored };
 }
