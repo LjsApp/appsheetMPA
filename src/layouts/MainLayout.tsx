@@ -652,16 +652,12 @@ export default function MainLayout() {
             ) : canAccess('/inquiries') ? (
               <BottomTab to="/inquiries" icon={FileText} label="Inquiries" active={isPathActive('/inquiries')} />
             ) : null}
-            {canAccess('/belanja-proyek') ? (
-              <BottomTab to="/belanja-proyek" icon={ShoppingBag} label="Belanja" active={isPathActive('/belanja-proyek')} />
-            ) : canAccess('/belanja-dapur') ? (
-              <BottomTab to="/belanja-dapur" icon={CookingPot} label="Dapur" active={isPathActive('/belanja-dapur')} />
-            ) : null}
-            {canAccess('/surat-jalan') ? (
-              <BottomTab to="/surat-jalan" icon={FileText} label="Surat Jalan" active={isPathActive('/surat-jalan')} />
-            ) : canAccess('/quotations') ? (
+            {canAccess('/neraca') && (
+              <BottomTab to="/neraca" icon={Scale} label="Neraca" active={isPathActive('/neraca')} />
+            )}
+            {canAccess('/quotations') && (
               <BottomTab to="/quotations" icon={FileCheck2} label="Quotation" active={isPathActive('/quotations')} />
-            ) : null}
+            )}
             <BottomMenuButton
               icon={Menu}
               label="Menu"
