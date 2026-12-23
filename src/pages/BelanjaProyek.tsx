@@ -569,7 +569,7 @@ export default function BelanjaProyek() {
 
       {/* Modal In */}
       {modalIn.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-2 sm:p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base sm:text-lg font-semibold text-gray-900">{modalIn.data ? 'Edit Pemasukan' : 'Tambah Pemasukan'}</h2>
@@ -634,7 +634,7 @@ export default function BelanjaProyek() {
 
       {/* Modal Out */}
       {modalOut.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-2 sm:p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base sm:text-lg font-semibold text-gray-900">{modalOut.data ? 'Edit Pengeluaran' : 'Tambah Pengeluaran'}</h2>
@@ -872,7 +872,7 @@ export default function BelanjaProyek() {
 
       {/* Modal In */}
       {modalIn.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-2 sm:p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base sm:text-lg font-semibold text-gray-900">{modalIn.data ? 'Edit Pemasukan' : 'Tambah Pemasukan'}</h2>
@@ -941,7 +941,7 @@ export default function BelanjaProyek() {
 
       {/* Modal Out */}
       {modalOut.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-2 sm:p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base sm:text-lg font-semibold text-gray-900">{modalOut.data ? 'Edit Pengeluaran' : 'Tambah Pengeluaran'}</h2>

@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Printer, Plus, Pencil, X, Upload, FileText, SendHorizonal } from 'lucide-react';
+import { Loader2, Printer, Plus, Pencil, X, Upload, FileText, SendHorizonal, Trash2 } from 'lucide-react';
 import { PageHeader, Button } from '@/components/ui';
-import { usePurchaseOrdersPaged, usePoIns, useSavePurchaseOrder, useUploadFile, useSaveNotification, useVendors, useDocumentSettings, useUsers } from '@/hooks/useData';
+import { usePurchaseOrdersPaged, usePoIns, useSavePurchaseOrder, useDeletePurchaseOrder, useUploadFile, useSaveNotification, useVendors, useDocumentSettings, useUsers } from '@/hooks/useData';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import type { PurchaseOrder, NeracaQuotation } from '@/types';
 import { formatCurrency, formatDate, generateId } from '@/lib/utils';
@@ -11,6 +11,7 @@ import { resetVerificationOnRequest } from '@/lib/documentSettings';
 import { VerificationVerifierList } from '@/components/VerificationStatusPanel';
 import AddPoOutModal from '@/components/AddPoOutModal';
 import GeneratePoModal from '@/components/GeneratePoModal';
+import DeleteConfirmModal from '@/components/DeleteConfirmModal';
 import TableToolbar from '@/components/TableToolbar';
 import DraftIndicator from '@/components/DraftIndicator';
 import OfflineState from '@/components/OfflineState';
@@ -40,9 +41,11 @@ export default function PurchaseOrders() {
   
   
   const savePO = useSavePurchaseOrder();
+  const deletePO = useDeletePurchaseOrder();
   const saveNotification = useSaveNotification();
 
   const [requestingVerificationId, setRequestingVerificationId] = useState<string | null>(null);
+  const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; po: PurchaseOrder | null }>({ isOpen: false, po: null });
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [generatingPoQt, setGeneratingPoQt] = useState<NeracaQuotation | null>(null);
@@ -436,6 +439,13 @@ export default function PurchaseOrders() {
                             >
                               <Printer className="w-4 h-4" />
                             </button>
+                            <button
+                              onClick={() => setDeleteModal({ isOpen: true, po })}
+                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                              title="Hapus PO Out"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -600,6 +610,29 @@ export default function PurchaseOrders() {
           refetchPOs();
           setGeneratingPoQt(null);
         }}
+      />
+
+      <DeleteConfirmModal
+        isOpen={deleteModal.isOpen}
+        onClose={() => setDeleteModal({ isOpen: false, po: null })}
+        onConfirm={() => {
+          if (!deleteModal.po) return;
+          deletePO.mutate(deleteModal.po.id, {
+            onSuccess: () => {
+              toast.success('PO Out berhasil dihapus');
+              setDeleteModal({ isOpen: false, po: null });
+              refetchPOs();
+            },
+            onError: () => toast.error('Gagal menghapus PO Out'),
+          });
+        }}
+        title={deleteModal.po ? `Hapus PO Out ${deleteModal.po.po_number}` : 'Hapus PO Out'}
+        description={
+          deleteModal.po?.type && deleteModal.po.type !== 'Full'
+            ? `PO Out ini bertipe ${deleteModal.po.type}. Hanya baris ini yang akan dihapus; dokumen pasangannya (DP/Sisa) tetap ada. Aksi ini tidak dapat dibatalkan.`
+            : 'Yakin ingin menghapus PO Out ini? Aksi ini tidak dapat dibatalkan.'
+        }
+        isLoading={deletePO.isPending}
       />
     </div>
   );

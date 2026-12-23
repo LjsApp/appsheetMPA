@@ -24,14 +24,21 @@ export default function Modal({ isOpen, onClose, title, children, size = 'md' }:
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  // Tutup dengan Esc, kunci scroll body, dan pindahkan fokus ke dialog saat dibuka.
+  // Simpan onClose terbaru di ref agar handler Esc tetap stabil: listener tidak
+  // dipasang ulang (dan fokus tidak dipindah) setiap kali parent re-render.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  // Tutup dengan Esc dan kunci scroll body — hanya saat status buka berubah.
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
@@ -39,16 +46,20 @@ export default function Modal({ isOpen, onClose, title, children, size = 'md' }:
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    // Fokus awal ke elemen interaktif pertama, atau ke wadah dialog.
-    const root = dialogRef.current;
-    const firstFocusable = root?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-    (firstFocusable ?? root)?.focus();
-
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
+
+  // Fokus awal HANYA saat dialog dibuka, supaya re-render dari parent tidak
+  // mencuri fokus dari input yang sedang diketik.
+  useEffect(() => {
+    if (!isOpen) return;
+    const root = dialogRef.current;
+    const firstFocusable = root?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    (firstFocusable ?? root)?.focus();
+  }, [isOpen]);
 
   // Jebak fokus di dalam dialog selama Tab / Shift+Tab ditekan.
   const handleTrapFocus = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -76,7 +87,7 @@ export default function Modal({ isOpen, onClose, title, children, size = 'md' }:
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4">
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
       {/* Dialog */}
       <div
         ref={dialogRef}

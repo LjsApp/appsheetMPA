@@ -19,21 +19,27 @@ export default function AddPoOutModal({ isOpen, onClose, onContinue }: AddPoOutM
 
   const [selectedPoInId, setSelectedPoInId] = useState('');
 
-  // Find PO In that already have PO Out (linked via quotation_id)
-  const usedPoInQuotationIds = useMemo(() => {
-    return new Set(purchaseOrders.map(p => p.quotation_id).filter(Boolean));
+  // Jumlah PO Out yang sudah dibuat per quotation — hanya sebagai info.
+  // PO In tetap bisa dipilih walau sebagian vendornya sudah dibuat PO Out,
+  // supaya sisanya bisa dibuat menyusul lewat langkah yang sama.
+  const poCountByQuotation = useMemo(() => {
+    const map = new Map<string, number>();
+    purchaseOrders.forEach(p => {
+      if (!p.quotation_id) return;
+      map.set(p.quotation_id, (map.get(p.quotation_id) || 0) + 1);
+    });
+    return map;
   }, [purchaseOrders]);
 
   const poInOptions = useMemo(() =>
     poIns.map(p => {
-      const isUsed = usedPoInQuotationIds.has(p.quotation_id);
+      const count = p.quotation_id ? poCountByQuotation.get(p.quotation_id) || 0 : 0;
       return {
         value: p.id,
-        label: `${p.po_in_number || p.id} — ${p.customer_name}${isUsed ? ' ✓ Sudah PO Out' : ''}`,
-        disabled: isUsed,
+        label: `${p.po_in_number || p.id} — ${p.customer_name}${count > 0 ? ` (${count} PO Out)` : ''}`,
       };
     }),
-  [poIns, usedPoInQuotationIds]);
+  [poIns, poCountByQuotation]);
 
   const handleContinue = () => {
     if (!selectedPoInId) return;
@@ -67,7 +73,7 @@ export default function AddPoOutModal({ isOpen, onClose, onContinue }: AddPoOutM
           />
           {selectedPoInId && (
             <p className="text-xs text-gray-500 mt-2">
-              Sistem akan membuat PO Out untuk vendor berdasarkan quotation yang terhubung dengan PO In ini.
+              Anda dapat memilih vendor mana saja yang akan dibuat PO Out pada langkah berikutnya. Vendor yang sudah dibuat PO Out tidak akan muncul lagi.
             </p>
           )}
         </div>

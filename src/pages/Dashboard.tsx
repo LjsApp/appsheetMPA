@@ -381,7 +381,7 @@ export default function Dashboard() {
 
       {/* MODALS */}
       {modalContent.isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/50">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl flex flex-col max-h-[92vh] sm:max-h-[90vh]">
             <div className="flex items-center justify-between p-4 sm:p-5 border-b border-gray-100 shrink-0 gap-2">
               <h2 className="text-base sm:text-lg font-bold text-gray-900 truncate">{modalContent.title}</h2>

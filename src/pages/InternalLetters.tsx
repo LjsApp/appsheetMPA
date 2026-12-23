@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Loader2, Printer, Plus, Pencil, SendHorizonal, X, FileText } from "lucide-react";
+import { Loader2, Printer, Plus, Pencil, SendHorizonal, X, FileText, Trash2 } from "lucide-react";
 import { PageHeader, Button } from "@/components/ui";
 import { useInternalLettersPaged, useSaveInternalLetter, useDeleteInternalLetter, usePoIns, useVendors, useCompany, useSaveNotification, useUploadFile, useDocumentSettings, useUsers } from "@/hooks/useData";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -10,6 +10,7 @@ import { VerificationVerifierList } from "@/components/VerificationStatusPanel";
 import { useAuthStore } from "@/store/authStore";
 import { formatCurrency, formatDate, getDriveImageUrl, generateId } from "@/lib/utils";
 import AddInternalLetterModal from "@/components/AddInternalLetterModal";
+import DeleteConfirmModal from "@/components/DeleteConfirmModal";
 import TableToolbar from "@/components/TableToolbar";
 import OfflineState from "@/components/OfflineState";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
@@ -70,6 +71,7 @@ export default function InternalLetters() {
   const [editBuktiFile, setEditBuktiFile] = useState<File | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [mintaVerifId, setMintaVerifId] = useState<string | null>(null);
+  const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; letter: InternalLetter | null }>({ isOpen: false, letter: null });
 
   const isCreatorIlVerifier = isUserVerifierFor(user?.id, 'internal_letter', docSettings);
 
@@ -184,14 +186,6 @@ export default function InternalLetters() {
     } catch { toast.error("Gagal menyimpan"); }
     finally { setIsSaving(false); }
   };
-
-  // handleDelete kept for future use
-  const handleDelete = async (id: string) => {
-    if (!confirm("Hapus Internal Letter ini?")) return;
-    await deleteIL.mutateAsync(id);
-    refetch();
-  };
-  void handleDelete; // suppress unused warning
 
   // Group by po_in_id — same pattern as PO Out groups by quotation_id
   const groupedLetters = useMemo(() => {
@@ -347,6 +341,13 @@ export default function InternalLetters() {
                               title="Cetak / Detail"
                             >
                               <Printer className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => setDeleteModal({ isOpen: true, letter })}
+                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                              title="Hapus Internal Letter"
+                            >
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         </td>
@@ -535,6 +536,29 @@ export default function InternalLetters() {
           </div>
         </div>
       )}
+
+      <DeleteConfirmModal
+        isOpen={deleteModal.isOpen}
+        onClose={() => setDeleteModal({ isOpen: false, letter: null })}
+        onConfirm={() => {
+          if (!deleteModal.letter) return;
+          deleteIL.mutate(deleteModal.letter.id, {
+            onSuccess: () => {
+              toast.success('Internal Letter berhasil dihapus');
+              setDeleteModal({ isOpen: false, letter: null });
+              refetch();
+            },
+            onError: () => toast.error('Gagal menghapus Internal Letter'),
+          });
+        }}
+        title={deleteModal.letter ? `Hapus Internal Letter ${deleteModal.letter.internal_letter_number}` : 'Hapus Internal Letter'}
+        description={
+          deleteModal.letter?.type && deleteModal.letter.type !== 'Full'
+            ? `Surat ini bertipe ${deleteModal.letter.type}. Hanya baris ini yang akan dihapus; dokumen pasangannya (DP/Sisa) tetap ada. Aksi ini tidak dapat dibatalkan.`
+            : 'Yakin ingin menghapus Internal Letter ini? Aksi ini tidak dapat dibatalkan.'
+        }
+        isLoading={deleteIL.isPending}
+      />
     </div>
   );
 }

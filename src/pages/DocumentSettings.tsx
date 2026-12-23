@@ -201,9 +201,8 @@ export default function DocumentSettings() {
     setVerifState((prev) => {
       const current = prev[docKey] || [];
       if (SINGLE_VERIFIER_DOCS.includes(docKey)) {
-        // Pilihan tunggal (radio): pilih 1 orang, klik lagi untuk mengosongkan.
-        const isOnlySelected = current.length === 1 && current[0] === userId;
-        return { ...prev, [docKey]: isOnlySelected ? [] : [userId] };
+        // Pilihan tunggal (radio): hanya 1 verifikator yang bisa dipilih.
+        return { ...prev, [docKey]: [userId] };
       }
       const exists = current.includes(userId);
       return {
@@ -440,7 +439,6 @@ export default function DocumentSettings() {
                           return (
                             <label
                               key={u.id}
-                              onClick={isSingle ? () => toggleVerifier(doc.key, u.id) : undefined}
                               className={`flex items-start gap-2.5 p-2 rounded-lg border cursor-pointer transition-colors ${
                                 checked ? 'border-blue-300 bg-blue-50/70' : 'border-transparent hover:bg-gray-50'
                               }`}
@@ -451,7 +449,7 @@ export default function DocumentSettings() {
                                   name={`verifier-${doc.key}`}
                                   className="hidden"
                                   checked={checked}
-                                  readOnly
+                                  onChange={() => toggleVerifier(doc.key, u.id)}
                                 />
                               ) : (
                                 <input
