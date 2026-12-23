@@ -124,6 +124,17 @@ describe('buildInitialVerificationState', () => {
     const entries = JSON.parse(res.verifications);
     expect(entries.every((e: { status: string }) => e.status === 'Menunggu')).toBe(true);
   });
+
+  it('IL/Invoice tanpa verifikator tetap Perlu Verifikasi (tidak auto terverifikasi)', () => {
+    const il = buildInitialVerificationState('internal_letter', creator, parseDocumentSettings([]), USERS);
+    expect(il.verification_status).toBe('Perlu Verifikasi');
+    expect(il.autoVerifiedByCreator).toBe(false);
+    expect(il.notifyUserIds).toEqual([]);
+
+    const inv = buildInitialVerificationState('invoice', creator, parseDocumentSettings([]), USERS);
+    expect(inv.verification_status).toBe('Perlu Verifikasi');
+    expect(inv.autoVerifiedByCreator).toBe(false);
+  });
 });
 
 describe('applyVerifierApproval', () => {
@@ -172,6 +183,12 @@ describe('resetVerificationOnRequest', () => {
     expect(res.verification_status).toBe('Menunggu Verifikasi');
     expect(res.notifyUserIds).toEqual(['u2']);
     expect(res.verification_note).toBe('');
+  });
+
+  it('IL/Invoice tanpa verifikator tetap Perlu Verifikasi saat minta verifikasi', () => {
+    const res = resetVerificationOnRequest('invoice', USERS[0], parseDocumentSettings([]), USERS);
+    expect(res.verification_status).toBe('Perlu Verifikasi');
+    expect(res.notifyUserIds).toEqual([]);
   });
 });
 

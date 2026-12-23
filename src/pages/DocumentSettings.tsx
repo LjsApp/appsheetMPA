@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   CheckSquare,
+  Circle,
+  CircleDot,
   FileCheck2,
   FlipHorizontal2,
   FlipVertical2,
@@ -63,7 +65,7 @@ const VERIFIABLE_DOCS: { key: VerifiableDocType; label: string; desc: string }[]
   {
     key: 'internal_letter',
     label: 'Surat Internal Letter',
-    desc: 'Verifikator menyetujui pengajuan RAB & mengunggah bukti transfer.',
+    desc: 'Hanya 1 verifikator yang boleh dipilih. Verifikator menyetujui pengajuan RAB & mengunggah bukti transfer.',
   },
   {
     key: 'invoice',
@@ -71,6 +73,9 @@ const VERIFIABLE_DOCS: { key: VerifiableDocType; label: string; desc: string }[]
     desc: 'Verifikator yang dipilih harus menyetujui Invoice sebelum QR Code tampil.',
   },
 ];
+
+// Jenis surat yang hanya boleh memiliki 1 verifikator (pilihan tunggal / radio button).
+const SINGLE_VERIFIER_DOCS: VerifiableDocType[] = ['internal_letter'];
 
 const SIGNATURE_DOCS: { key: SignatureDocType; label: string; desc: string }[] = [
   {
@@ -195,6 +200,11 @@ export default function DocumentSettings() {
   const toggleVerifier = (docKey: VerifiableDocType, userId: string) => {
     setVerifState((prev) => {
       const current = prev[docKey] || [];
+      if (SINGLE_VERIFIER_DOCS.includes(docKey)) {
+        // Pilihan tunggal (radio): pilih 1 orang, klik lagi untuk mengosongkan.
+        const isOnlySelected = current.length === 1 && current[0] === userId;
+        return { ...prev, [docKey]: isOnlySelected ? [] : [userId] };
+      }
       const exists = current.includes(userId);
       return {
         ...prev,
@@ -394,8 +404,9 @@ export default function DocumentSettings() {
             <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 text-xs sm:text-sm text-blue-900 space-y-1">
               <p className="font-semibold">Aturan Verifikasi Multi-User:</p>
               <ul className="list-disc list-inside space-y-0.5 text-blue-800">
-                <li>Jika belum ada verifikator yang dicentang untuk suatu jenis surat, dokumen baru yang dibuat akan <strong>otomatis berstatus Terverifikasi</strong> tanpa menunggu persetujuan.</li>
+                <li><strong>Internal Letter</strong> dan <strong>Invoice</strong> wajib diverifikasi: bila belum ada verifikator yang dipilih, dokumen baru tetap berstatus <strong>Perlu Verifikasi</strong> (tidak otomatis Terverifikasi). Untuk <strong>PO Out</strong>, bila belum ada verifikator, dokumen baru otomatis berstatus <strong>Terverifikasi</strong>.</li>
                 <li>Menu <strong>Verifikasi</strong> hanya tampil untuk user yang dipilih di bawah ini. Jika tidak ada user yang dipilih, halaman Verifikasi tidak ditampilkan.</li>
+                <li><strong>Internal Letter</strong> hanya boleh memiliki <strong>1 verifikator</strong> (pilihan tunggal).</li>
                 <li>Jika dipilih 1 atau lebih verifikator, surat akan berstatus <strong>Perlu Verifikasi</strong> / <strong>Menunggu Verifikasi</strong> dan baru berstatus <strong>Terverifikasi</strong> (serta QR Code tampil) setelah <strong>semua verifikator menyetujui</strong>.</li>
                 <li>Jika pembuat surat juga merupakan verifikator untuk jenis surat tersebut, persetujuannya tercatat otomatis tanpa perlu klik minta verifikasi (untuk Internal Letter tetap wajib upload bukti transfer).</li>
               </ul>
@@ -404,13 +415,18 @@ export default function DocumentSettings() {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
               {VERIFIABLE_DOCS.map((doc) => {
                 const selectedIds = verifState[doc.key] || [];
+                const isSingle = SINGLE_VERIFIER_DOCS.includes(doc.key);
                 return (
                   <div key={doc.key} className="border border-gray-200 rounded-xl overflow-hidden flex flex-col">
                     <div className="bg-gray-50 px-4 py-3 border-b border-gray-200">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="font-semibold text-sm text-gray-900">{doc.label}</h3>
                         <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
-                          {selectedIds.length} dipilih
+                          {isSingle
+                            ? selectedIds.length > 0
+                              ? '1 dipilih'
+                              : 'Belum dipilih'
+                            : `${selectedIds.length} dipilih`}
                         </span>
                       </div>
                       <p className="text-xs text-gray-500 mt-1">{doc.desc}</p>
@@ -424,17 +440,34 @@ export default function DocumentSettings() {
                           return (
                             <label
                               key={u.id}
+                              onClick={isSingle ? () => toggleVerifier(doc.key, u.id) : undefined}
                               className={`flex items-start gap-2.5 p-2 rounded-lg border cursor-pointer transition-colors ${
                                 checked ? 'border-blue-300 bg-blue-50/70' : 'border-transparent hover:bg-gray-50'
                               }`}
                             >
-                              <input
-                                type="checkbox"
-                                className="hidden"
-                                checked={checked}
-                                onChange={() => toggleVerifier(doc.key, u.id)}
-                              />
-                              {checked ? (
+                              {isSingle ? (
+                                <input
+                                  type="radio"
+                                  name={`verifier-${doc.key}`}
+                                  className="hidden"
+                                  checked={checked}
+                                  readOnly
+                                />
+                              ) : (
+                                <input
+                                  type="checkbox"
+                                  className="hidden"
+                                  checked={checked}
+                                  onChange={() => toggleVerifier(doc.key, u.id)}
+                                />
+                              )}
+                              {isSingle ? (
+                                checked ? (
+                                  <CircleDot className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                                ) : (
+                                  <Circle className="w-4 h-4 text-gray-300 shrink-0 mt-0.5" />
+                                )
+                              ) : checked ? (
                                 <CheckSquare className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                               ) : (
                                 <Square className="w-4 h-4 text-gray-300 shrink-0 mt-0.5" />

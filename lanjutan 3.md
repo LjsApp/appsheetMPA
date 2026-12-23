@@ -5441,3 +5441,26 @@ Verifikasi: `oxlint` 0 error, `tsc -b` lolos, `vitest` 76 tes lolos.
 
 ---
 
+**User**
+
+pada management pengaturan pada tap verifikasi pada bagian internal letter buat yang verifikasi 1 orang saja, pakai radio button saja. kemudian tadi sewaktu buat internal letter pakai akun yang tidak menjadi verifikator, ketika membuat surat internal letternya terlihat tiba tiba dokumen sudah terverifasi, terlihat tidak seperti pada po out. cek dan perbaiki begitu juga diinvoice.
+
+**Assistant**
+
+## Perbaikan Verifikasi Internal Letter & Invoice
+
+**Permintaan:** (1) Di Pengaturan Dokumen → tab Verifikasi → Internal Letter, batasi verifikator jadi **1 orang** memakai **radio button**. (2) Surat Internal Letter (dan Invoice) yang dibuat akun **non-verifikator** tidak boleh langsung "Terverifikasi" seperti pada PO Out.
+
+**Akar masalah:** [documentSettings.ts](file:///d:/appsheetMPA/src/lib/documentSettings.ts) — `buildInitialVerificationState()` mengembalikan `Terverifikasi` (verified_by: "Otomatis") ketika belum ada verifikator dikonfigurasi untuk suatu jenis surat. Karena IL & Invoice belum punya verifikator, dokumen baru langsung berstatus "Terverifikasi".
+
+**Perubahan:**
+- [documentSettings.ts](file:///d:/appsheetMPA/src/lib/documentSettings.ts): tambah konstanta `REQUIRES_VERIFICATION_DOC_TYPES = ['internal_letter', 'invoice']` + helper `requiresConfiguredVerifier_()`. Pada `buildInitialVerificationState()` & `resetVerificationOnRequest()`, bila belum ada verifikator → IL & Invoice berstatus **`Perlu Verifikasi`** (bukan otomatis Terverifikasi). PO Out tetap seperti semula.
+- [DocumentSettings.tsx](file:///d:/appsheetMPA/src/pages/DocumentSettings.tsx): `SINGLE_VERIFIER_DOCS = ['internal_letter']` — kartu verifikator IL kini memakai **radio button** (pilihan tunggal, klik lagi untuk mengosongkan). Badge menampilkan "1 dipilih"/"Belum dipilih". Teks aturan verifikasi diperbarui.
+- [documentSettings.test.ts](file:///d:/appsheetMPA/src/lib/documentSettings.test.ts): tambah kasus IL/Invoice tanpa verifikator → `Perlu Verifikasi`.
+
+Catatan: tidak ada perubahan di `apps-script/` → **tidak perlu redeploy GAS**; hanya perlu build ulang aplikasi web.
+
+Verifikasi: `oxlint` 0 error · `tsc -b` lolos · `vitest` **78/78** lolos.
+
+---
+

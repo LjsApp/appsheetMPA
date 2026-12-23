@@ -23,6 +23,15 @@ export const DEFAULT_VERIFICATION_SETTINGS: VerificationSettingsConfig = {
   invoice: [],
 };
 
+// Jenis surat yang WAJIB diverifikasi. Bila belum ada verifikator dikonfigurasi,
+// dokumen baru tetap berstatus 'Perlu Verifikasi' (TIDAK otomatis Terverifikasi).
+// PO Out dikecualikan agar perilaku lamanya (tanpa verifikator = langsung sah) tetap.
+const REQUIRES_VERIFICATION_DOC_TYPES: VerifiableDocType[] = ['internal_letter', 'invoice'];
+
+function requiresConfiguredVerifier_(docType: VerifiableDocType): boolean {
+  return REQUIRES_VERIFICATION_DOC_TYPES.indexOf(docType) !== -1;
+}
+
 export const DEFAULT_SIGNATURE_SETTINGS: SignatureSettingsConfig = {
   quotation: '',
   po_out: '',
@@ -285,6 +294,16 @@ export function buildInitialVerificationState(
   const creatorName = creator?.name || 'User';
 
   if (verifiers.length === 0) {
+    if (requiresConfiguredVerifier_(docType)) {
+      // Surat wajib diverifikasi namun belum ada verifikator dikonfigurasi:
+      // biarkan berstatus 'Perlu Verifikasi' (tidak otomatis Terverifikasi).
+      return {
+        verification_status: 'Perlu Verifikasi',
+        verifications: '[]',
+        notifyUserIds: [],
+        autoVerifiedByCreator: false,
+      };
+    }
     return {
       verification_status: 'Terverifikasi',
       verifications: '[]',
@@ -442,7 +461,7 @@ export function resetVerificationOnRequest(
   settings: ParsedDocumentSettings,
   users: AppUser[]
 ): {
-  verification_status: 'Menunggu Verifikasi' | 'Terverifikasi';
+  verification_status: 'Perlu Verifikasi' | 'Menunggu Verifikasi' | 'Terverifikasi';
   verifications: string;
   verification_note: string;
   verified_by?: string;
@@ -454,6 +473,14 @@ export function resetVerificationOnRequest(
   const now = new Date().toISOString();
 
   if (verifiers.length === 0) {
+    if (requiresConfiguredVerifier_(docType)) {
+      return {
+        verification_status: 'Perlu Verifikasi',
+        verifications: '[]',
+        verification_note: '',
+        notifyUserIds: [],
+      };
+    }
     return {
       verification_status: 'Terverifikasi',
       verifications: '[]',

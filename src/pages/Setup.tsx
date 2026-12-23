@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UserPlus, Loader2, ShieldCheck, Mail, Lock, User } from 'lucide-react';
+import { UserPlus, Loader2, ShieldCheck, Mail, Lock, User, ShieldAlert, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { useAuthStore } from '@/store/authStore';
 import { fetchApi } from '@/hooks/useData';
@@ -13,27 +13,36 @@ export default function Setup() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [checking, setChecking] = useState(true);
+  const [status, setStatus] = useState<'checking' | 'ready' | 'error'>('checking');
   const [error, setError] = useState('');
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+
+  const checkSetupStatus = useCallback(async () => {
+    setStatus('checking');
+    setError('');
+    try {
+      const res = await fetchApi('checkSetup', 'GET', {});
+      if (res?.isSetupComplete) {
+        // Sistem sudah diatur → halaman Setup tidak boleh diakses lagi.
+        navigate(isAuthenticated ? '/' : '/login', { replace: true });
+        return;
+      }
+      setStatus('ready');
+    } catch (err: any) {
+      // Jangan asumsikan sistem belum di-setup hanya karena pemeriksaan gagal.
+      // Bila server tak terjangkau, tampilkan error (bukan form setup).
+      setError(err?.message || 'Tidak dapat memverifikasi status sistem. Periksa koneksi internet Anda lalu coba lagi.');
+      setStatus('error');
+    }
+  }, [navigate, isAuthenticated]);
 
   useEffect(() => {
-    // Double check if setup is actually needed
-    const checkSetupStatus = async () => {
-      try {
-        const res = await fetchApi('checkSetup', 'GET', {});
-        if (res?.isSetupComplete) {
-          // If already setup, go to login
-          navigate('/login', { replace: true });
-        } else {
-          setChecking(false);
-        }
-      } catch (err: any) {
-        setError(err?.message || 'Gagal menghubungi server Apps Script. Periksa URL & izin deployment Web App.');
-        setChecking(false);
-      }
-    };
-    checkSetupStatus();
-  }, [navigate]);
+    // Ditunda ke microtask agar pemanggilan setState tidak dianggap sinkron di dalam effect.
+    void (async () => {
+      await Promise.resolve();
+      await checkSetupStatus();
+    })();
+  }, [checkSetupStatus]);
 
   const handleSetup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,10 +62,47 @@ export default function Setup() {
     }
   };
 
-  if (checking) {
+  if (status === 'checking') {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      </div>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto w-full sm:max-w-md">
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-5">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100">
+                <ShieldAlert className="h-5 w-5 text-amber-600" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-amber-900">Tidak dapat memverifikasi status sistem</p>
+                <p className="mt-1 text-xs leading-relaxed text-amber-800">{error}</p>
+              </div>
+            </div>
+            <div className="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void checkSetupStatus()}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Coba Lagi
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+              >
+                Ke Halaman Login
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -68,7 +114,7 @@ export default function Setup() {
           <ShieldCheck className="w-8 h-8" />
         </div>
         <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">
-          Sistem Belum Diatur
+          Setup Superadmin
         </h2>
         <p className="mt-2 text-sm text-gray-600 max-w-sm mx-auto">
           Silakan buat akun <strong>Super Admin</strong> pertama untuk mengelola MPA System ini.

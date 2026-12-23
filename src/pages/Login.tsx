@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogIn, Loader2, Lock, User, Eye, EyeOff, ShieldAlert } from 'lucide-react';
+import { LogIn, Loader2, Lock, User, Eye, EyeOff, ShieldAlert, WifiOff, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { useAuthStore } from '@/store/authStore';
 import { fetchApi } from '@/hooks/useData';
+import { NetworkError } from '@/services/api';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -19,6 +21,10 @@ export default function Login() {
   const [loginAttempts, setLoginAttempts] = useState(0);
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const [lockCountdown, setLockCountdown] = useState(0);
+  const [setupCheckIsOffline, setSetupCheckIsOffline] = useState(false);
+
+  const online = useOnlineStatus();
+  const wasOnlineRef = useRef(online);
 
   const MAX_ATTEMPTS = 5;
   const LOCK_DURATION_MS = 2 * 60 * 1000; // 2 menit
@@ -30,10 +36,18 @@ export default function Login() {
         navigate('/setup', { replace: true });
         return;
       }
+      setSetupCheckError('');
+      setSetupCheckIsOffline(false);
       setChecking(false);
     } catch (err: any) {
+      const isOffline =
+        err instanceof NetworkError ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false);
+      setSetupCheckIsOffline(isOffline);
       setSetupCheckError(
-        err?.message || 'Tidak dapat terhubung ke Google Apps Script. Pastikan deployment Web App aktif dan akses diset ke "Anyone".'
+        isOffline
+          ? 'Perangkat Anda sedang offline. Sambungkan ke Wi-Fi atau data seluler untuk melanjutkan.'
+          : err?.message || 'Tidak dapat terhubung ke Google Apps Script. Pastikan deployment Web App aktif dan akses diset ke "Anyone".'
       );
       setChecking(false);
     }
@@ -46,6 +60,16 @@ export default function Login() {
       await checkSetupStatus();
     })();
   }, [checkSetupStatus]);
+
+  // Saat perangkat kembali online, ulangi pemeriksaan status secara otomatis.
+  useEffect(() => {
+    if (!wasOnlineRef.current && online && setupCheckIsOffline) {
+      setChecking(true);
+      setSetupCheckError('');
+      void Promise.resolve().then(() => checkSetupStatus());
+    }
+    wasOnlineRef.current = online;
+  }, [online, setupCheckIsOffline, checkSetupStatus]);
 
   // Countdown timer for locked state
   useEffect(() => {
@@ -90,6 +114,15 @@ export default function Login() {
       login(res.user, res.token);
       navigate('/', { replace: true });
     } catch (err: any) {
+      // Gangguan koneksi (offline / server tak terjangkau) BUKAN percobaan login gagal:
+      // jangan dihitung ke batas percobaan dan jangan mengunci akun.
+      const isOffline =
+        err instanceof NetworkError ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false);
+      if (isOffline) {
+        setError('Tidak ada koneksi internet. Periksa jaringan Anda lalu coba lagi.');
+        return;
+      }
       const newAttempts = loginAttempts + 1;
       setLoginAttempts(newAttempts);
       const remaining = MAX_ATTEMPTS - newAttempts;
@@ -120,23 +153,39 @@ export default function Login() {
 
       <div className="mt-8 mx-auto w-full max-w-[360px]">
         {setupCheckError && (
-          <div className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs space-y-2">
-            <div className="font-semibold">Gagal memeriksa status database</div>
-            <p>{setupCheckError}</p>
-            <div className="flex items-center gap-3 pt-1">
+          <div
+            className={`mb-4 rounded-xl border p-4 ${setupCheckIsOffline ? 'border-amber-200 bg-amber-50' : 'border-red-200 bg-red-50'
+              }`}
+          >
+            <div className="flex items-start gap-3">
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${setupCheckIsOffline ? 'bg-amber-100' : 'bg-red-100'
+                  }`}
+              >
+                {setupCheckIsOffline ? (
+                  <WifiOff className="h-4 w-4 text-amber-600" />
+                ) : (
+                  <ShieldAlert className="h-4 w-4 text-red-600" />
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className={`text-sm font-semibold ${setupCheckIsOffline ? 'text-amber-900' : 'text-red-900'}`}>
+                  {setupCheckIsOffline ? 'Tidak ada koneksi internet' : 'Gagal terhubung ke server'}
+                </p>
+                <p className={`mt-1 text-xs leading-relaxed ${setupCheckIsOffline ? 'text-amber-800' : 'text-red-800'}`}>
+                  {setupCheckError}
+                </p>
+              </div>
+            </div>
+            <div className="mt-3">
               <button
                 type="button"
                 onClick={() => { setChecking(true); setSetupCheckError(''); void checkSetupStatus(); }}
-                className="font-semibold text-amber-900 underline"
+                className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-white transition-colors ${setupCheckIsOffline ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
               >
+                <RefreshCw className="h-3.5 w-3.5" />
                 Coba Lagi
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/setup')}
-                className="font-semibold text-blue-700 underline"
-              >
-                Buka Halaman Setup
               </button>
             </div>
           </div>
@@ -200,6 +249,7 @@ export default function Login() {
                 type="submit"
                 className="w-full flex justify-center py-2.5 gap-2"
                 disabled={loading || !!lockedUntil}
+                requiresConnection
               >
                 {loading ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
