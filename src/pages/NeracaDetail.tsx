@@ -427,7 +427,9 @@ export default function NeracaDetail() {
     const grandTotal = beforeMargin + marginAmount;
     const marginTotal = jualTotal - modalTotal;
     const marginPct = modalTotal > 0 ? (marginTotal / modalTotal) * 100 : 0;
-    return { modalTotal, jualTotal, totalAfterDisc: jualAfterDisc, ppn, marginAmount, grandTotal, marginTotal, marginPct, totalBerat };
+    // Margin didistribusikan rata ke tiap item (per unit) agar tampil di rincian item.
+    const marginPerItem = calculatedItems.length > 0 ? marginAmount / calculatedItems.length : 0;
+    return { modalTotal, jualTotal, totalAfterDisc: jualAfterDisc, ppn, marginAmount, grandTotal, marginTotal, marginPct, totalBerat, marginPerItem };
   }, [calculatedItems, detail, customerMargin]);
 
   const totalOngkirVK = VK_GROUPS.reduce((s, g) => s + (Number(detail[`ongkir_${g.toLowerCase()}` as keyof NeracaDetailType]) || 0), 0);
@@ -639,8 +641,8 @@ export default function NeracaDetail() {
                             <td className="px-3 py-2.5 text-right text-gray-800">{item.qty}</td>
                             <td className="px-3 py-2.5 text-right text-gray-800">{fmt(Number(item.harga_beli))}</td>
                             <td className="px-3 py-2.5 text-right font-semibold text-gray-800">{fmt((Number(item.harga_beli) || 0) * (Number(item.qty) || 1))}</td>
-                            <td className="px-3 py-2.5 text-right text-blue-700">{fmt(Number(item.qty) > 0 ? item.hj / Number(item.qty) : item.hj)}</td>
-                            <td className="px-3 py-2.5 text-right font-semibold text-blue-700">{fmt(item.hj)}</td>
+                            <td className="px-3 py-2.5 text-right text-blue-700">{fmt((item.hj + resume.marginPerItem) / (Number(item.qty) || 1))}</td>
+                            <td className="px-3 py-2.5 text-right font-semibold text-blue-700">{fmt(item.hj + resume.marginPerItem)}</td>
                             <td className="px-3 py-2.5">
                               <div className="flex items-center gap-1">
                                 <button onClick={() => setViewingItem(item)} className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded" title="Lihat Resume Item">
@@ -675,7 +677,7 @@ export default function NeracaDetail() {
                 <div className="px-4 sm:px-5 py-4 space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-gray-600">Jual Total</span>
-                    <span className="font-semibold text-gray-900">Rp {fmt(resume.jualTotal)}</span>
+                    <span className="font-semibold text-gray-900">Rp {fmt(resume.jualTotal + resume.marginAmount)}</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-gray-600">Disc (%)</span>
@@ -689,7 +691,7 @@ export default function NeracaDetail() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-600">Total After Disc</span>
-                    <span className="font-semibold text-gray-900">Rp {fmt(resume.totalAfterDisc)}</span>
+                    <span className="font-semibold text-gray-900">Rp {fmt(resume.totalAfterDisc + resume.marginAmount)}</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-gray-600">PPN (%)</span>
@@ -704,10 +706,6 @@ export default function NeracaDetail() {
                   <div className="flex justify-between">
                     <span className="text-gray-600">PPN</span>
                     <span className="text-gray-900">Rp {fmt(resume.ppn)}</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-gray-600">Margin Customer ({customerMargin}%)</span>
-                    <span className="text-gray-900">Rp {fmt(resume.marginAmount)}</span>
                   </div>
                   <div className="border-t border-gray-200 pt-2 flex justify-between text-base font-bold">
                     <span>Grand Total</span>
@@ -735,7 +733,7 @@ export default function NeracaDetail() {
                     <span className="font-semibold text-gray-900">Rp {fmt(resume.modalTotal)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-600">Jual Total</span>
+                    <span className="text-gray-600">Jual Total (sebelum margin)</span>
                     <span className="font-semibold text-gray-900">Rp {fmt(resume.jualTotal)}</span>
                   </div>
                   <div className="flex justify-between">
@@ -889,7 +887,11 @@ export default function NeracaDetail() {
           const totalUnCost = baseJualTotal * (unCostPct / 100);
           const unCostPerItem = items.length > 0 ? totalUnCost / items.length : 0;
 
-          const finalHjSatuan = hjSatuan + unCostPerItem;
+          // Un Cost & Margin adalah alokasi tingkat dokumen (per baris item).
+          // Dibagi qty agar tampil sebagai nilai per unit dan konsisten dengan tabel.
+          const unCostPerUnit = qty > 0 ? unCostPerItem / qty : 0;
+          const marginPerUnit = qty > 0 ? resume.marginPerItem / qty : 0;
+          const finalHjSatuan = hjSatuan + unCostPerUnit + marginPerUnit;
           const finalHjTotal = finalHjSatuan * qty;
 
           return (
@@ -931,8 +933,12 @@ export default function NeracaDetail() {
                     <span className="font-medium text-gray-900">+ Rp {fmt(difficultyPerItem)}</span>
                   </div>
                   <div className="flex justify-between items-center text-gray-600">
-                    <span>Un Cost Tambahan (Alokasi Rata)</span>
-                    <span className="font-medium text-gray-900">+ Rp {fmt(unCostPerItem)}</span>
+                    <span>Un Cost Tambahan (Alokasi Rata ÷ {qty} unit)</span>
+                    <span className="font-medium text-gray-900">+ Rp {fmt(unCostPerUnit)}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-gray-600">
+                    <span>Margin Customer ({customerMargin}% ÷ {items.length} item ÷ {qty} unit)</span>
+                    <span className="font-medium text-gray-900">+ Rp {fmt(marginPerUnit)}</span>
                   </div>
 
                   <div className="border-t border-gray-100 pt-3 flex justify-between items-center font-semibold text-gray-800">
